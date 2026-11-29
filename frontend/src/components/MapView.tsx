@@ -229,7 +229,7 @@ export default function MapView({
           livePoints?.map((p, idx) => (
             <Marker key={`live-${p.day}-${idx}-${p.name}`} position={[p.lat, p.lon]} icon={liveIcon(newNames.has(p.name))}>
               <Tooltip direction="top" offset={[0, -8]} opacity={0.95}>
-                <span style={{ font: "500 12px Archivo, sans-serif" }}>{p.name}</span>
+                <span style={{ font: "500 12px Inter, sans-serif" }}>{p.name}</span>
               </Tooltip>
             </Marker>
           ))}
@@ -264,7 +264,7 @@ export default function MapView({
                     icon={numberIcon(dimmed ? "#b3bac7" : color, idx + 1, newNames.has(i.name))}
                   >
                     <Tooltip direction="top" offset={[0, -26]} opacity={0.95}>
-                      <span style={{ font: "500 12px Archivo, sans-serif" }}>{i.name}</span>
+                      <span style={{ font: "500 12px Inter, sans-serif" }}>{i.name}</span>
                     </Tooltip>
                     <Popup>
                       <PoiThumb wiki={i.wiki} name={i.name} size={160} />

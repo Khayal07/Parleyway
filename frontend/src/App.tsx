@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { clearAuth, createTrip, getEmail, getSharedTrip, getTrip, openTripStream, SessionExpiredError } from "./api";
 import AuthForm from "./components/AuthForm";
+import Landing from "./components/Landing";
 import MissionControl from "./components/MissionControl";
 import MyTrips from "./components/MyTrips";
 import PrintableItinerary from "./components/PrintableItinerary";
@@ -18,6 +19,7 @@ export default function App() {
   const [stream, dispatch] = useReducer(streamReducer, initialStreamState);
   const [error, setError] = useState("");
   const [selectedDay, setSelectedDay] = useState(0);
+  const [authMode, setAuthMode] = useState<"login" | "register" | null>(null);
   const closeRef = useRef<(() => void) | null>(null);
   // Oxu-yalnız paylaşma rejimi: /?share=TOKEN — auth tələb olunmur
   const [shareToken] = useState(() => new URLSearchParams(window.location.search).get("share"));
@@ -124,6 +126,21 @@ export default function App() {
     setView("planner");
   };
 
+  // Landing anchors scroll inside the page's own scroll box
+  const jumpTo = (id: string) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(id)?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+  };
+
+  // Esc closes the sign-in dialog
+  useEffect(() => {
+    if (!authMode) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setAuthMode(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [authMode]);
+
   const langSwitcher = (
     <div
       className="flex overflow-hidden rounded-lg border border-line font-mono text-xs"
@@ -149,6 +166,34 @@ export default function App() {
     <LangContext.Provider value={{ lang, setLang }}>
       {trip && itinerary && <PrintableItinerary trip={trip} itinerary={itinerary} />}
       <div className="app-screen mx-auto flex h-screen max-w-[1700px] flex-col px-4 py-5">
+        {authMode && !userEmail && (
+          <div
+            className="fixed inset-0 z-[2000] flex items-start justify-center overflow-y-auto bg-ink/40 p-4 pt-16 sm:items-center sm:pt-4"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setAuthMode(null);
+            }}
+          >
+            <div role="dialog" aria-modal="true" aria-label={t.authTitle} className="relative w-full max-w-md">
+              <button
+                onClick={() => setAuthMode(null)}
+                aria-label={t.landing.close}
+                className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface hover:text-ink"
+              >
+                ✕
+              </button>
+              <AuthForm
+                key={authMode}
+                initialMode={authMode}
+                embedded
+                onAuthed={(email) => {
+                  setError("");
+                  setAuthMode(null);
+                  setUserEmail(email);
+                }}
+              />
+            </div>
+          </div>
+        )}
         <header className="rule-double mb-6 flex items-end justify-between pb-4">
           <div>
             <h1 className="font-display text-3xl font-semibold tracking-tight">
@@ -157,7 +202,25 @@ export default function App() {
             <p className="font-mono text-[11px] tracking-[0.25em] text-muted">{t.tagline}</p>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+            {!userEmail && !shareToken && (
+              <nav className="mr-2 hidden items-center gap-5 text-sm md:flex" aria-label="Landing">
+                <a href="#how" onClick={jumpTo("how")} className="text-ink transition-colors hover:text-primary-deep">
+                  {t.landing.navHow}
+                </a>
+                <a href="#negotiation" onClick={jumpTo("negotiation")} className="text-ink transition-colors hover:text-primary-deep">
+                  {t.landing.navSample}
+                </a>
+              </nav>
+            )}
             {langSwitcher}
+            {!userEmail && !shareToken && (
+              <button
+                onClick={() => setAuthMode("login")}
+                className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-all hover:border-muted hover:bg-surface active:translate-y-px"
+              >
+                {t.landing.signIn}
+              </button>
+            )}
             {shareToken && (
               <span className="rounded-md bg-surface-2 px-2 py-1 font-mono text-[10px] tracking-widest text-muted">
                 {t.viewOnly}
@@ -228,12 +291,9 @@ export default function App() {
             <p className="py-10 text-center font-mono text-sm text-muted">{t.loadingTrip}</p>
           ) : null
         ) : !userEmail ? (
-          <AuthForm
-            onAuthed={(email) => {
-              setError("");
-              setUserEmail(email);
-            }}
-          />
+          <div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4">
+            <Landing onStart={setAuthMode} />
+          </div>
         ) : view === "myTrips" ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <MyTrips onOpen={openPastTrip} onError={handleApiError} />

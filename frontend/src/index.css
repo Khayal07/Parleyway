@@ -29,11 +29,16 @@
   --color-agent-planner: oklch(0.45 0.09 250);
   --color-agent-system: oklch(0.47 0.025 260);
 
+  /* Landing posteri və nümunə danışıq tablosu — krem kağız */
+  --color-paper: #f6f1e6;
+  --color-paper-2: #efe6d2;
+  --color-paper-line: #e2d8c3;
+
   --shadow-panel: 0 1px 2px oklch(0.22 0.03 260 / 0.06), 0 4px 12px oklch(0.22 0.03 260 / 0.05);
   --shadow-panel-lg: 0 2px 4px oklch(0.22 0.03 260 / 0.07), 0 12px 32px oklch(0.22 0.03 260 / 0.09);
 
-  --font-display: "Bodoni Moda", Georgia, serif;
-  --font-body: "Archivo", sans-serif;
+  --font-display: "Space Grotesk", "Inter", sans-serif;
+  --font-body: "Inter", sans-serif;
   --font-mono: "IBM Plex Mono", monospace;
 
 }

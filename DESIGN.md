@@ -32,8 +32,8 @@ Text on saturated mid-luminance fills (primary buttons, agent pills) is white pe
 
 ## Typography
 
-- Display: **Bodoni Moda** (opsz, 500–600) — H1 logo, city names, brand moments only; vintage travel-poster didone, large sizes only (≥20px). Never in labels, buttons or data.
-- UI/body: **Archivo** 400/500/600 — everything else.
+- Display: **Space Grotesk** 500–600 — logo, landing headlines, city names, brand moments (≥20px). Never in labels, buttons or data.
+- UI/body: **Inter** 400/500/600 — everything else.
 - Data: **IBM Plex Mono** 400/500 — dates, prices, coordinates, timetable rows, log timestamps.
 - Fixed rem scale, ratio ~1.2: 12 / 13 / 14 (base) / 17 / 20 / 24 / 34px equivalents. No fluid clamp headings in app UI.
 
@@ -47,7 +47,7 @@ Solid panels: `bg-surface` + 1px `line` border + small shadow (`0 1px 2px oklch(
 
 ## Map
 
-CARTO `voyager` tiles (light, cartographic). Markers are `L.divIcon` HTML (react-leaflet v5 renders children only in popups): ochre pin with white numeral, selected-day pins full-strength, other days faded. Route polyline in accent ink-blue. Leaflet chrome (popups, zoom bar, attribution) overridden to the light palette in `index.css`.
+OpenStreetMap standard tiles, slightly desaturated in CSS (`.map-tiles`) so route colours lead. Markers are `L.divIcon` HTML (react-leaflet v5 renders children only in popups): ochre pin with white numeral, selected-day pins full-strength, other days faded. Route polyline in accent ink-blue. Leaflet chrome (popups, zoom bar, attribution) overridden to the light palette in `index.css`.
 
 ## Components
 
@@ -56,3 +56,7 @@ Single control vocabulary everywhere: 8px-radius inputs and buttons, visible foc
 ## Print
 
 `@media print` keeps the screen tree hidden (`.app-screen`) and shows `PrintableItinerary` (`.print-only`) in plain black-on-white with attribution footer. Unchanged by theme work.
+
+## Landing
+
+Signed-out visitors see `Landing.tsx`: hero (headline, CTAs, a Rome route poster), a four-agent strip, and a scripted sample negotiation. The poster and the negotiation board share one "paper" look: `--color-paper` cream, 1px ink border, hard offset ink shadow (`6px` phone / `8px` desktop). The board plays once when it scrolls into view (IntersectionObserver), one message per second; the side poster's pins turn alert-red while stops break the budget or schedule and the route draws in on the deal. Reduced motion shows the final state. On phones the board's rows become cards (agent · time, status, message). Sign in / sign up open `AuthForm` in a dialog (Esc or backdrop closes it).

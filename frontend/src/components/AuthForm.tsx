@@ -4,11 +4,13 @@ import { useT } from "../i18n";
 
 interface Props {
   onAuthed: (email: string) => void;
+  initialMode?: "login" | "register";
+  embedded?: boolean; // inside the landing dialog: no page margin, focus the first field
 }
 
-export default function AuthForm({ onAuthed }: Props) {
+export default function AuthForm({ onAuthed, initialMode = "login", embedded = false }: Props) {
   const t = useT();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -34,7 +36,7 @@ export default function AuthForm({ onAuthed }: Props) {
   const label = "mb-1 block font-mono text-[11px] tracking-wider text-muted uppercase";
 
   return (
-    <div className="mx-auto mt-10 w-full max-w-md">
+    <div className={embedded ? "w-full" : "mx-auto mt-10 w-full max-w-md"}>
       <form onSubmit={handleSubmit} className="panel panel-lg p-6 sm:p-8">
         <h2 className="font-display text-2xl font-semibold tracking-tight">{t.authTitle}</h2>
         <p className="mb-6 mt-1 text-sm text-muted">{t.authSubtitle}</p>
@@ -42,7 +44,7 @@ export default function AuthForm({ onAuthed }: Props) {
         <div className="space-y-4">
           <div>
             <label className={label} htmlFor="email">{t.email}</label>
-            <input id="email" type="email" className={field} required autoComplete="email"
+            <input id="email" type="email" className={field} required autoComplete="email" autoFocus={embedded}
               value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <div>
