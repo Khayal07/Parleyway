@@ -26,3 +26,10 @@ def test_local_and_sqlite_urls_untouched():
 def test_unpooled_url_preferred():
     s = Settings(database_url="postgres://u:p@pooler-host/db", database_url_unpooled="postgres://u:p@direct/db")
     assert s.async_database_url == "postgresql+asyncpg://u:p@direct/db"
+
+
+def test_api_keys_are_cleaned_of_quotes_and_whitespace():
+    s = Settings(_env_file=None, openai_api_key='  "sk-abc"\n', openrouter_api_key="'sk-or-x' ", geoapify_api_key=" g ")
+    assert s.openai_api_key == "sk-abc"
+    assert s.openrouter_api_key == "sk-or-x"
+    assert s.geoapify_api_key == "g"

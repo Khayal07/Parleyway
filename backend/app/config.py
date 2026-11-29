@@ -1,6 +1,7 @@
 import uuid
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "dev-secret-change-me-in-production-0000"
@@ -69,6 +70,16 @@ class Settings(BaseSettings):
 
     # A planning run must finish inside the hosting time limit (Vercel Hobby: 300 s)
     planning_timeout_s: int = 240
+
+    @field_validator("openai_api_key", "openrouter_api_key", "geoapify_api_key", "jwt_secret", mode="before")
+    @classmethod
+    def _clean_secret(cls, v):
+        # Values pasted into a dashboard often carry stray whitespace or the quotes from a .env line
+        if isinstance(v, str):
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                v = v[1:-1].strip()
+        return v
 
     @property
     def cors_origin_list(self) -> list[str]:
