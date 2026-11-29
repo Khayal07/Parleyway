@@ -2,7 +2,7 @@ import { useState } from "react";
 import { INTEREST_KEYS, useT } from "../i18n";
 import type { TripInput } from "../types";
 
-const MAX_DAYS = 5;
+const MAX_DAYS = 7;
 const MAX_PLACES = 5;
 const PACES = ["relaxed", "normal", "intense"] as const;
 

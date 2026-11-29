@@ -109,7 +109,7 @@ If the OpenAI call fails (rate limit, key error, timeout), the system automatica
 
 ## Demo
 
-1. Pick a city (e.g. "Rome"), a date range (max 5 days), budget, group size and interests
+1. Pick a city (e.g. "Rome"), a date range (max 7 days), budget, group size and interests
 2. Press **"Plan my route"**
 3. Watch the agents negotiate live in the right panel — proposals, objections (`OBJECTION`), approvals (`APPROVED`) and the final decision
 4. Each day's route is drawn on the map in its own colour; click the day tabs to focus

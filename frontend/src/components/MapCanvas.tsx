@@ -1,4 +1,5 @@
 import type L from "leaflet";
+import { useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { patchItinerary } from "../api";
 import type { LiveProposal } from "../hooks/useLivePoints";
@@ -6,7 +7,7 @@ import { useT } from "../i18n";
 import { budgetFromItinerary, budgetFromLive } from "../lib/budget";
 import { optimizeForBudget } from "../lib/optimize";
 import type { Phase } from "../streamState";
-import type { Itinerary, Trip } from "../types";
+import type { Itinerary, ItineraryItem, Trip } from "../types";
 import ABCompare from "./hud/ABCompare";
 import BudgetGauge from "./hud/BudgetGauge";
 import BudgetSlider from "./hud/BudgetSlider";
@@ -54,6 +55,25 @@ export default function MapCanvas({
   const [applied, setApplied] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const prevPhaseRef = useRef(phase);
+  const [focus, setFocus] = useState<{ key: string; n: number } | null>(null);
+  const reducedMotion = useReducedMotion();
+
+  // Siyahıdakı yerə klik: kamera ora uçur, popup açılır
+  const focusItem = (day: number, item: ItineraryItem) => {
+    const map = mapRef.current;
+    if (!map || item.lat == null || item.lon == null) return;
+    fitEnabledRef.current = false;
+    setPlaying(false);
+    const narrow = window.innerWidth < 640;
+    if (narrow) setDrawerOpen(false); // mobildə panel xəritəni tam örtür
+    const zoom = Math.max(map.getZoom(), 16);
+    // Genişdə sağdakı 420px panel xəritənin bir hissəsini örtür — yer görünən hissənin ortasına düşsün
+    const shift = !narrow && drawerOpen ? 210 : 0;
+    const target = map.unproject(map.project([item.lat, item.lon], zoom).add([shift, 0]), zoom);
+    if (reducedMotion) map.setView(target, zoom, { animate: false });
+    else map.flyTo(target, zoom, { duration: 0.8 });
+    setFocus({ key: `${day}-${item.name}`, n: Date.now() });
+  };
 
   const canSim = phase === "done" && !readOnly && itinerary != null;
 
@@ -172,6 +192,7 @@ export default function MapCanvas({
           fitEnabledRef={fitEnabledRef}
           playing={playing}
           onPlayEnd={() => setPlaying(false)}
+          focus={focus}
         />
       </div>
 
@@ -249,6 +270,7 @@ export default function MapCanvas({
             editable={phase === "done" && !readOnly && !simActive}
             onChange={onItineraryChange}
             onError={onError}
+            onFocusItem={focusItem}
           />
         )}
 

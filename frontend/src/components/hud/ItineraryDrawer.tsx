@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useT } from "../../i18n";
-import type { Itinerary } from "../../types";
+import type { Itinerary, ItineraryItem } from "../../types";
 import ItineraryPanel from "../ItineraryPanel";
 
 interface Props {
@@ -14,6 +14,7 @@ interface Props {
   editable: boolean;
   onChange: (it: Itinerary) => void;
   onError: (detail: string) => void;
+  onFocusItem?: (day: number, item: ItineraryItem) => void;
 }
 
 // Xəritə üzərində sağdan sürüşən marşrut paneli

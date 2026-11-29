@@ -26,6 +26,7 @@ interface Props {
   editable?: boolean;
   onChange?: (it: Itinerary) => void;
   onError?: (message: string) => void;
+  onFocusItem?: (day: number, item: ItineraryItem) => void;
 }
 
 const SEP = "::";
@@ -39,6 +40,7 @@ function SortableItem({
   saving,
   canDelete,
   onDelete,
+  onFocus,
 }: {
   item: ItineraryItem;
   idx: number;
@@ -48,6 +50,7 @@ function SortableItem({
   saving: boolean;
   canDelete: boolean;
   onDelete: () => void;
+  onFocus?: () => void;
 }) {
   const t = useT();
   const id = `${day}${SEP}${item.name}`;
@@ -60,11 +63,16 @@ function SortableItem({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`group flex items-center gap-3 text-sm ${isDragging ? "z-10 opacity-70" : ""} ${
-        editable && !saving ? "cursor-grab active:cursor-grabbing" : ""
+      className={`group -mx-1.5 flex items-center gap-3 rounded-md px-1.5 py-0.5 text-sm transition-colors ${
+        isDragging ? "z-10 opacity-70" : ""
+      } ${editable && !saving ? "cursor-grab active:cursor-grabbing" : onFocus ? "cursor-pointer" : ""} ${
+        onFocus ? "hover:bg-surface" : ""
       }`}
       {...attributes}
       {...listeners}
+      // Drag starts only after a 6px move, so a plain click still reaches here
+      onClick={onFocus}
+      title={onFocus ? t.showOnMap : undefined}
     >
       <span className="w-5 text-right font-mono text-xs text-muted">{idx + 1}.</span>
       <span className="w-12 font-mono text-xs text-muted">{item.start_time}</span>
@@ -103,6 +111,7 @@ export default function ItineraryPanel({
   editable = false,
   onChange,
   onError,
+  onFocusItem,
 }: Props) {
   const t = useT();
   const rates = useRates(currency);
@@ -203,6 +212,9 @@ export default function ItineraryPanel({
                   saving={saving}
                   canDelete={totalItems > 1}
                   onDelete={() => handleDelete(d.day, i.name)}
+                  onFocus={
+                    onFocusItem && i.lat != null && i.lon != null ? () => onFocusItem(d.day, i) : undefined
+                  }
                 />
               ))}
             </ol>

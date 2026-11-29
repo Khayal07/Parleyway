@@ -62,7 +62,8 @@ async def propose(
             must_visit=list(trip.must_visit or []), avoid=list(trip.avoid or []),
             pace=trip.pace or "normal",
         ),
-        max_tokens=1500,
+        # Longer trips need room for every day in one JSON answer
+        max_tokens=max(1500, 400 + 320 * num_days),
     )
     say = str(data.get("say", prompts.msg(trip.language, "say_propose_default"))).strip()
     hotel_nightly = _parse_hotel_nightly(data.get("hotel_nightly_est"))

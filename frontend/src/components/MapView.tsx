@@ -149,6 +149,8 @@ interface Props {
   fitEnabledRef?: RefObject<boolean>;
   playing?: boolean; // marşrut animasiyası oynayır
   onPlayEnd?: () => void;
+  // Siyahıda kliklənən yer: açarı "gün-ad"; n hər klikdə dəyişir ki, eyni yer təkrar açılsın
+  focus?: { key: string; n: number } | null;
 }
 
 export default function MapView({
@@ -161,9 +163,18 @@ export default function MapView({
   fitEnabledRef,
   playing = false,
   onPlayEnd,
+  focus,
 }: Props) {
   const t = useT();
   const days = itinerary?.days ?? [];
+  const markerRefs = useRef(new Map<string, L.Marker>());
+
+  // Kamera uçuşu bitəndən sonra həmin yerin popup-ı açılır
+  useEffect(() => {
+    if (!focus) return;
+    const id = setTimeout(() => markerRefs.current.get(focus.key)?.openPopup(), 850);
+    return () => clearTimeout(id);
+  }, [focus]);
 
   // Sonar yalnız YENİ adlar üçün: mount anında mövcud olanlar (replay) heç vaxt düşmür,
   // animasiya bitəndən sonra siyahı boşalır ki, filtr re-render-i təkrar düşürməsin.
@@ -245,6 +256,10 @@ export default function MapView({
                 .map((i, idx) => (
                   <Marker
                     key={`${d.day}-${i.name}`}
+                    ref={(m) => {
+                      if (m) markerRefs.current.set(`${d.day}-${i.name}`, m);
+                      else markerRefs.current.delete(`${d.day}-${i.name}`);
+                    }}
                     position={[i.lat!, i.lon!]}
                     icon={numberIcon(dimmed ? "#b3bac7" : color, idx + 1, newNames.has(i.name))}
                   >

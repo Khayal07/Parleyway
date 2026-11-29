@@ -3,7 +3,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, EmailStr, Field, model_validator
 
-MAX_TRIP_DAYS = 5
+MAX_TRIP_DAYS = 7
 
 
 class RegisterIn(BaseModel):
