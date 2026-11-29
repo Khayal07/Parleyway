@@ -2,6 +2,8 @@
 
 *Parley* (a negotiation between two sides) + *way*: the route is what the agents agree on.
 
+**Live demo:** [parleyway.vercel.app](https://parleyway.vercel.app)
+
 A multi-agent AI system that builds an optimal travel itinerary from your budget, dates, interests and group size. Four agents (Interest, Budget, Logistics, Planner) "talk" to each other to resolve conflicts and shape the final route — the whole negotiation is streamed **live** to the user (SSE), and the route is visualised on a map.
 
 ## How it works
@@ -108,6 +110,8 @@ Vercel functions share no memory and may stop once a response is sent, so the ru
 If the OpenAI call fails (rate limit, key error, timeout), the system automatically switches to OpenRouter — the switch is logged transparently both in the backend log and in the agent chat in the UI.
 
 ## Demo
+
+Try it at [parleyway.vercel.app](https://parleyway.vercel.app) (sign-up takes an email and a password), or run it locally:
 
 1. Pick a city (e.g. "Rome"), a date range (max 7 days), budget, group size and interests
 2. Press **"Plan my route"**
