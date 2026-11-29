@@ -1,14 +1,14 @@
 @echo off
 setlocal enabledelayedexpansion
-title Voyagent Launcher
+title Parleyway Launcher
 
-rem === Voyagent tek klik launcher ===
+rem === Parleyway tek klik launcher ===
 rem Docker Desktop-u qaldirir, konteynerleri ise salir, brauzeri acir.
 
 cd /d "%~dp0"
 
 echo.
-echo   Voyagent baslatilir...
+echo   Parleyway baslatilir...
 echo.
 
 rem 1) Docker daemon isleyirmi?
@@ -64,7 +64,7 @@ if errorlevel 1 (
 echo   Hazirdir! Brauzer acilir: http://localhost:8000
 start "" http://localhost:8000
 echo.
-echo   Voyagent isleyir. Bu pencereni bagliya bilersiniz.
+echo   Parleyway isleyir. Bu pencereni bagliya bilersiniz.
 echo   Dayandirmaq ucun:  docker compose down
 echo.
 timeout /t 5 /nobreak >nul

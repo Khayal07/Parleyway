@@ -40,7 +40,7 @@ export default function App() {
   }, [shareToken, lang]);
 
   useEffect(() => {
-    localStorage.setItem("voyagent-lang", lang);
+    localStorage.setItem("parleyway-lang", lang);
     document.documentElement.lang = lang;
   }, [lang]);
 
@@ -152,7 +152,7 @@ export default function App() {
         <header className="rule-double mb-6 flex items-end justify-between pb-4">
           <div>
             <h1 className="font-display text-3xl font-semibold tracking-tight">
-              Voyagent<span className="text-primary">.</span>
+              Parleyway<span className="text-primary">.</span>
             </h1>
             <p className="font-mono text-[11px] tracking-[0.25em] text-muted">{t.tagline}</p>
           </div>

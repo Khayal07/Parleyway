@@ -1,4 +1,6 @@
-# Voyagent — AI Multi-Agent Travel Planner
+# Parleyway — AI agents negotiate your trip
+
+*Parley* (a negotiation between two sides) + *way*: the route is what the agents agree on.
 
 A multi-agent AI system that builds an optimal travel itinerary from your budget, dates, interests and group size. Four agents (Interest, Budget, Logistics, Planner) "talk" to each other to resolve conflicts and shape the final route — the whole negotiation is streamed **live** to the user (SSE), and the route is visualised on a map.
 
@@ -19,13 +21,14 @@ Cost and distance checks run in code — the LLM is only called for generating p
 - **LLM:** OpenAI `gpt-4o-mini` (primary) + OpenRouter free models (automatic fallback)
 - **Frontend:** React 19 + Vite + Tailwind CSS 4, Leaflet (CARTO Voyager tiles), EN/AZ language switch
 - **Geocoding:** Nominatim (OpenStreetMap) — free, no API key
-- **Docker:** 3 services via docker-compose (db, backend, frontend)
+- **Hosting:** Vercel (frontend + FastAPI as a Vercel Function) and Neon Postgres
+- **Local:** Docker Compose, 3 services (db, backend, frontend)
 
-## Setup
+## Run locally
 
 ```bash
-git clone https://github.com/Khayal07/Voyagent-.git
-cd Voyagent-
+git clone https://github.com/Khayal07/Parleyway.git
+cd Parleyway
 cp .env.example .env
 # fill in OPENAI_API_KEY and OPENROUTER_API_KEY in .env
 docker compose up --build
@@ -33,7 +36,57 @@ docker compose up --build
 
 Then open: **http://localhost:8000**
 
-Backend API docs: http://localhost:8001/docs
+Backend API docs: http://localhost:8001/docs (only with `DEBUG_ENDPOINTS=true`)
+
+## Deploy to Vercel
+
+The repo deploys as **two Vercel projects** from the same GitHub repository, plus a Neon database.
+
+### 1. API project (`backend/`)
+
+1. Vercel → **Add New → Project** → import this repo.
+2. **Root Directory:** `backend`. Framework is detected as **FastAPI** (entrypoint `app/main.py`).
+3. **Storage → Create Database → Neon (Postgres)** and connect it to this project. This adds
+   `DATABASE_URL` and `DATABASE_URL_UNPOOLED`; the API prefers the direct (unpooled) one.
+4. **Settings → Environment Variables:**
+
+   | Variable | Value |
+   |---|---|
+   | `OPENAI_API_KEY`, `OPENROUTER_API_KEY` | your keys |
+   | `GEOAPIFY_API_KEY` | optional |
+   | `JWT_SECRET` | long random string (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
+   | `CORS_ORIGINS` | the frontend URL, e.g. `https://parleyway.vercel.app` |
+
+5. Deploy. Migrations run automatically on cold start. Check `https://<api>.vercel.app/api/health`.
+
+### 2. Web project (`frontend/`)
+
+1. Import the same repo again. **Root Directory:** `frontend` (Vite preset).
+2. **Environment Variable:** `VITE_API_URL` = the API URL from step 1, e.g. `https://parleyway-api.vercel.app`.
+3. Deploy, then put the final frontend URL into the API's `CORS_ORIGINS` and redeploy the API.
+
+### How it runs on serverless
+
+Vercel functions share no memory and may stop once a response is sent, so the runtime is built for that:
+
+- `POST /api/trips` only stores the request. The first `GET /api/trips/{id}/stream` atomically
+  claims the trip and runs the agents **inside that streaming request** (well under the 300 s limit).
+- Every agent step is written to Postgres; streams read progress from the database, so a reconnect
+  that lands on another instance still sees everything.
+- If the browser disconnects mid-run, the request keeps going until the plan is finished.
+  A run whose instance died is detected and marked `failed`.
+- Rate limits and cost caps live in Postgres too (see below), so they hold across instances.
+
+## Security and cost guards
+
+- JWT auth (bcrypt passwords); the API will not start with the default `JWT_SECRET` in production.
+- CORS whitelist (`CORS_ORIGINS`), security headers on API and frontend (CSP, HSTS, `X-Frame-Options`, `nosniff`).
+- Database-backed limits: login/register attempts per IP, sign-ups per IP per day, shared-link reads per IP,
+  **trips per user per day** (`TRIPS_PER_USER_PER_DAY`, default 5) and a **site-wide daily cap**
+  (`TRIPS_PER_DAY_TOTAL`, default 40) so a public demo cannot drain the LLM budget.
+- Every planning run has a hard time limit (`planning_timeout_s`, 240 s).
+- `/docs` and `/debug/llm` are disabled unless `DEBUG_ENDPOINTS=true`.
+- Pinned dependencies; set a monthly spend limit in the OpenAI dashboard as a final safety net.
 
 ### .env parameters
 
@@ -46,6 +99,9 @@ Backend API docs: http://localhost:8001/docs
 | `OPENROUTER_MODEL` | Default: `openrouter/free` |
 | `GEOAPIFY_API_KEY` | Optional. Real POI candidates from [Geoapify Places](https://www.geoapify.com/) (free tier: 3,000 credits/day). If empty, the system falls back to LLM knowledge + Nominatim geocoding. |
 | `JWT_SECRET` | Secret for signing auth tokens. **Override the default with a long random string.** |
+| `CORS_ORIGINS` | Allowed frontend origins, comma-separated |
+| `TRIPS_PER_USER_PER_DAY` / `TRIPS_PER_DAY_TOTAL` / `SIGNUPS_PER_IP_PER_DAY` | Cost guards, defaults 5 / 40 / 5 |
+| `DEBUG_ENDPOINTS` | `true` only locally: enables `/docs` and `/debug/llm` |
 
 > **Note (schema changes):** the project uses Alembic migrations, applied automatically on backend startup (`run_migrations()`). Pulling a version with schema changes needs no manual reset — just `docker compose up --build`.
 
@@ -76,14 +132,14 @@ The budget simulator and A/B comparison never invent new places — they only tr
 
 ## API
 
-- `POST /api/trips` — create a new trip request (planning starts in the background)
-- `GET /api/trips/{id}/stream` — SSE: agent messages in real time
+- `POST /api/trips` — store a new trip request (daily quotas apply)
+- `GET /api/trips/{id}/stream` — SSE: the first stream starts the agents; all streams receive messages in real time
 - `GET /api/trips/{id}` — trip + all messages + final itinerary
 - `PATCH /api/trips/{id}/itinerary` — reorder/remove existing stops (deterministic reschedule, no LLM); used by drag & drop and the budget simulator's **Apply**
 - `POST /api/trips/{id}/share` — mint (or return) a read-only share token for the owner
 - `GET /api/trips/shared/{token}` — public read-only trip view (no auth, IP rate-limited)
 - `GET /api/rates?base=...` — public currency rates for the share view
-- `GET /health`, `GET /debug/llm` — service checks
+- `GET /api/health` (also `/health`), `GET /debug/llm` (debug only) — service checks
 
 ## Project structure
 
@@ -94,7 +150,7 @@ backend/app/
 ├── services/        # geocoding, POI, weather, rates (cache + rate limit)
 ├── routers/         # trips API + SSE, auth, rates
 ├── orchestrator.py  # negotiation loop
-├── ratelimit.py     # per-user trip limit + share IP limit
+├── ratelimit.py     # database-backed rate limits + daily trip caps
 └── auth.py          # JWT auth
 frontend/src/
 ├── components/
@@ -105,7 +161,7 @@ frontend/src/
 │   └── MapCanvas.tsx# map + HUD orchestration
 ├── lib/             # budget.ts (allocation), optimize.ts (budget simulator)
 ├── i18n.ts          # EN/AZ translations
-└── api.ts           # fetch + EventSource
+└── api.ts           # fetch + EventSource (VITE_API_URL for a separate API origin)
 ```
 
 ## License

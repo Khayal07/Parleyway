@@ -1,10 +1,52 @@
+import uuid
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_JWT_SECRET = "dev-secret-change-me-in-production-0000"
+
+# libpq query parameters asyncpg does not understand; SSL is passed via connect_args instead
+_LIBPQ_ONLY_PARAMS = {"sslmode", "channel_binding", "sslrootcert", "sslcert", "sslkey", "options"}
+
+
+def normalize_database_url(raw: str) -> tuple[str, dict]:
+    """Turns any Postgres URL (Neon/Vercel style included) into an asyncpg URL + connect_args.
+
+    Accepts postgres://, postgresql:// and postgresql+asyncpg:// URLs. `sslmode=require`
+    (what Neon and the Vercel integration hand out) becomes asyncpg's `ssl="require"`.
+    Non-Postgres URLs (SQLite in tests) are returned unchanged.
+    """
+    parts = urlsplit(raw)
+    scheme = parts.scheme
+    if scheme in ("postgres", "postgresql"):
+        scheme = "postgresql+asyncpg"
+    if not scheme.startswith("postgresql"):
+        return raw, {}
+
+    query = dict(parse_qsl(parts.query))
+    connect_args: dict = {}
+    sslmode = query.get("sslmode")
+    if sslmode and sslmode != "disable":
+        connect_args["ssl"] = "require" if sslmode in ("require", "prefer", "allow") else True
+    if query.pop("ssl", None) in ("true", "require", "1"):
+        connect_args["ssl"] = "require"
+    clean = {k: v for k, v in query.items() if k not in _LIBPQ_ONLY_PARAMS}
+    if "-pooler" in (parts.hostname or "") or query.get("pgbouncer") == "true":
+        # PgBouncer in transaction mode cannot keep asyncpg's prepared statements around
+        clean.pop("pgbouncer", None)
+        clean["prepared_statement_cache_size"] = "0"
+        connect_args["statement_cache_size"] = 0
+        connect_args["prepared_statement_name_func"] = lambda: f"__asyncpg_{uuid.uuid4()}__"
+    url = urlunsplit((scheme, parts.netloc, parts.path, urlencode(clean), parts.fragment))
+    return url, connect_args
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = "postgresql+asyncpg://voyagent:voyagent@db:5432/voyagent"
+    database_url: str = "postgresql+asyncpg://parleyway:parleyway@db:5432/parleyway"
+    # Vercel's Neon integration also provides a direct (non-pooled) URL; it is preferred when set
+    database_url_unpooled: str = ""
 
     openai_api_key: str = ""
     openrouter_api_key: str = ""
@@ -13,18 +55,36 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     openrouter_model: str = "openrouter/free"
 
-    jwt_secret: str = "dev-secret-change-me-in-production-0000"
+    jwt_secret: str = DEFAULT_JWT_SECRET
     jwt_expire_days: int = 7
 
-    # Vergüllə ayrılmış icazəli origin-lər; "*" yalnız dev üçün
+    # Comma-separated allowed origins; "*" only for local development
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     debug_endpoints: bool = False
 
+    # Cost guards for the public demo (every trip costs LLM calls)
+    trips_per_user_per_day: int = 5
+    trips_per_day_total: int = 40
+    signups_per_ip_per_day: int = 5
+
+    # A planning run must finish inside the hosting time limit (Vercel Hobby: 300 s)
+    planning_timeout_s: int = 240
+
     @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
+    @property
+    def _db_url(self) -> str:
+        return self.database_url_unpooled or self.database_url
 
-DEFAULT_JWT_SECRET = "dev-secret-change-me-in-production-0000"
+    @property
+    def async_database_url(self) -> str:
+        return normalize_database_url(self._db_url)[0]
+
+    @property
+    def db_connect_args(self) -> dict:
+        return normalize_database_url(self._db_url)[1]
+
 
 settings = Settings()

@@ -50,7 +50,7 @@ export const translations = {
     loadingTrip: "Loading trip…",
     haveAccount: "Already have an account? Log in",
     needAccount: "No account? Sign up",
-    authTitle: "Welcome to Voyagent",
+    authTitle: "Welcome to Parleyway",
     authSubtitle: "Sign in to plan routes and keep your trip history.",
     liveChat: "LIVE NEGOTIATION",
     statusActive: "active",
@@ -190,7 +190,7 @@ export const translations = {
     loadingTrip: "Səyahət yüklənir…",
     haveAccount: "Hesabın var? Daxil ol",
     needAccount: "Hesabın yoxdur? Qeydiyyatdan keç",
-    authTitle: "Voyagent-ə xoş gəldin",
+    authTitle: "Parleyway-ə xoş gəldin",
     authSubtitle: "Marşrut planlamaq və səyahət tarixçəni saxlamaq üçün daxil ol.",
     liveChat: "CANLI DANIŞIQ",
     statusActive: "gedir",
@@ -304,6 +304,6 @@ export function useT(): Translation {
 }
 
 export function getInitialLang(): Lang {
-  const stored = localStorage.getItem("voyagent-lang");
+  const stored = localStorage.getItem("parleyway-lang");
   return stored === "az" || stored === "en" ? stored : "en";
 }

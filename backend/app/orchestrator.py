@@ -1,5 +1,10 @@
-"""Negotiation orchestrator: agentləri ardıcıl işə salır, mesajları DB-yə yazır və SSE-yə ötürür."""
+"""Negotiation orchestrator: agentləri ardıcıl işə salır və hər addımı DB-yə yazır.
 
+SSE stream bu yazıları DB-dən oxuyur, ona görə proses-daxili event bus lazım deyil
+(serverless-də stream və planlaşdırma fərqli instansiyalarda ola bilər).
+"""
+
+import asyncio
 import logging
 import uuid
 
@@ -7,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .agents import budget, interest, logistics, planner
 from .agents.logistics import haversine_km
-from .db import SessionLocal
-from .events import bus
+from .config import settings
+from .db import get_sessionmaker
 from .llm.client import LLMResult
 from .llm.prompts import msg
 from .models import AgentMessage, Itinerary, Trip
@@ -16,7 +21,7 @@ from .services.geocode import geocode, geocode_near
 from .services.poi import fetch_pois
 from .services.weather import get_daily
 
-logger = logging.getLogger("voyagent.orchestrator")
+logger = logging.getLogger("parleyway.orchestrator")
 
 MAX_ROUNDS = 2
 
@@ -30,15 +35,10 @@ async def emit(
     content: str,
     payload: dict | None = None,
 ) -> None:
-    """Agent mesajını DB-yə yazır və canlı stream-ə göndərir."""
+    """Agent mesajını DB-yə yazır; canlı stream onu oradan oxuyur."""
     msg = AgentMessage(trip_id=trip_id, agent=agent, round=round_, role=role, content=content, payload=payload)
     session.add(msg)
     await session.commit()
-    await bus.publish(
-        str(trip_id),
-        "agent_message",
-        {"id": msg.id, "agent": agent, "round": round_, "role": role, "content": content, "payload": payload},
-    )
 
 
 async def note_fallback(
@@ -55,7 +55,6 @@ async def note_fallback(
 async def set_status(session: AsyncSession, trip: Trip, status: str) -> None:
     trip.status = status
     await session.commit()
-    await bus.publish(str(trip.id), "status", {"status": status})
 
 
 MAX_KM_FROM_CENTER = 80
@@ -109,14 +108,17 @@ async def _geocode_days(days: list[dict], city: str, center: tuple[float, float]
                 item["lat"], item["lon"] = coords
 
 
-async def run_trip_planning(trip_id: uuid.UUID) -> None:
-    async with SessionLocal() as session:
+async def run_trip_planning(trip_id: uuid.UUID, sessionmaker=None) -> None:
+    maker = sessionmaker or get_sessionmaker()
+    async with maker() as session:
         trip = await session.get(Trip, trip_id)
         if trip is None:
             logger.error("Trip tapılmadı: %s", trip_id)
             return
         try:
-            await _run(session, trip)
+            # Hard ceiling below the hosting limit, so a slow provider fails the trip cleanly
+            # instead of the platform killing the function mid-write
+            await asyncio.wait_for(_run(session, trip), timeout=settings.planning_timeout_s)
         except Exception:
             logger.exception("Planlaşdırma xətası (trip=%s)", trip_id)
             # Xəta bildirişi özü də çökə bilər (bağlantı itib) — status "failed" hər halda qoyulmalıdır
@@ -129,7 +131,6 @@ async def run_trip_planning(trip_id: uuid.UUID) -> None:
                 await set_status(session, trip, "failed")
             except Exception:
                 logger.exception("Status 'failed' yazıla bilmədi (trip=%s)", trip_id)
-            await bus.publish(str(trip_id), "error", {"detail": "planning_failed"})
 
 
 async def _run(session: AsyncSession, trip: Trip) -> None:
@@ -224,7 +225,5 @@ async def _run(session: AsyncSession, trip: Trip) -> None:
 
     session.add(Itinerary(trip_id=trip_id, days=schedule, total_cost=total_cost, lodging=lodging))
     await session.commit()
-    await bus.publish(str(trip_id), "itinerary", {"days": schedule, "total_cost": total_cost, "lodging": lodging})
 
     await set_status(session, trip, "done")
-    await bus.publish(str(trip_id), "done", {})

@@ -8,10 +8,10 @@ import httpx
 
 from .cache import MISS, KVCache
 
-logger = logging.getLogger("voyagent.geocode")
+logger = logging.getLogger("parleyway.geocode")
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
-USER_AGENT = "Voyagent/0.1 (educational project)"
+USER_AGENT = "Parleyway/1.0 (portfolio project; +https://github.com/Khayal07)"
 
 _cache = KVCache("geo")
 _lock = asyncio.Lock()

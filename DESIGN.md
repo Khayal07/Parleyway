@@ -1,6 +1,6 @@
 # Design
 
-Visual system for Voyagent's frontend (Vite 6 + React 19 + Tailwind v4, tokens live in `frontend/src/index.css` `@theme`; there is no tailwind.config). Animation via the `motion` package (`motion/react`) and CSS keyframes.
+Visual system for Parleyway's frontend (Vite 6 + React 19 + Tailwind v4, tokens live in `frontend/src/index.css` `@theme`; there is no tailwind.config). Animation via the `motion` package (`motion/react`) and CSS keyframes.
 
 ## Direction — "Atlas Bureau"
 

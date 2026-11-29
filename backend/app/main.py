@@ -14,7 +14,7 @@ from .routers.rates import router as rates_router
 from .routers.trips import router as trips_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-logger = logging.getLogger("voyagent")
+logger = logging.getLogger("parleyway")
 
 
 @asynccontextmanager
@@ -27,13 +27,51 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Voyagent API", lifespan=lifespan)
+# Interactive docs are a dev convenience; in production they only map the attack surface
+_docs = {} if settings.debug_endpoints else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="Parleyway API", lifespan=lifespan, **_docs)
+
+_SECURITY_HEADERS = [
+    (b"x-content-type-options", b"nosniff"),
+    (b"x-frame-options", b"DENY"),
+    (b"referrer-policy", b"no-referrer"),
+    (b"strict-transport-security", b"max-age=63072000; includeSubDomains"),
+    (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"),
+    (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
+]
+
+
+class SecurityHeaders:
+    """Pure ASGI middleware: adds headers without buffering, so SSE streams stay live."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                present = {k.lower() for k, _ in message.get("headers", [])}
+                message.setdefault("headers", [])
+                message["headers"] = list(message["headers"]) + [
+                    (k, v) for k, v in _SECURITY_HEADERS if k not in present
+                ]
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+app.add_middleware(SecurityHeaders)
+
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    max_age=600,
 )
 
 app.include_router(auth_router)
@@ -41,6 +79,7 @@ app.include_router(rates_router)
 app.include_router(trips_router)
 
 
+@app.get("/api/health")
 @app.get("/health")
 async def health():
     async with engine.connect() as conn:

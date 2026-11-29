@@ -8,16 +8,8 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.db import Base, get_session
+from app.db import Base, get_session, get_sessionmaker
 from app.main import app
-from app.ratelimit import reset_all
-
-
-@pytest.fixture(autouse=True)
-def clean_rate_limits():
-    reset_all()
-    yield
-    reset_all()
 
 
 @pytest.fixture
@@ -48,7 +40,7 @@ async def client(engine, monkeypatch):
         async with maker() as s:
             yield s
 
-    async def noop_planning(trip_id):
+    async def noop_planning(trip_id, sessionmaker=None):
         return None
 
     # create_trip real pipeline-i işə salmasın
@@ -57,6 +49,7 @@ async def client(engine, monkeypatch):
     monkeypatch.setattr(trips_module, "run_trip_planning", noop_planning)
 
     app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_sessionmaker] = lambda: maker
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c

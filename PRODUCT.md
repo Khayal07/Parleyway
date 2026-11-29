@@ -14,7 +14,7 @@ Two audiences share every screen. The primary one is a traveler planning a city 
 
 ## Product Purpose
 
-Voyagent is a multi-agent AI travel planner. Interest, Budget and Logistics agents propose and challenge each other's picks, a Planner settles the final day-by-day itinerary, and the whole negotiation streams live next to a map that fills in as places are agreed. Success means a user trusts the produced itinerary enough to actually take it with them (print/PDF), and a demo viewer immediately understands that multiple agents are negotiating, not one chatbot answering.
+Parleyway is a multi-agent AI travel planner. Interest, Budget and Logistics agents propose and challenge each other's picks, a Planner settles the final day-by-day itinerary, and the whole negotiation streams live next to a map that fills in as places are agreed. Success means a user trusts the produced itinerary enough to actually take it with them (print/PDF), and a demo viewer immediately understands that multiple agents are negotiating, not one chatbot answering.
 
 ## Positioning
 

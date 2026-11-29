@@ -9,7 +9,7 @@ import httpx
 from ..config import settings
 from .cache import MISS, KVCache
 
-logger = logging.getLogger("voyagent.poi")
+logger = logging.getLogger("parleyway.poi")
 
 GEOAPIFY_URL = "https://api.geoapify.com/v2/places"
 RADIUS_M = 7000
@@ -22,7 +22,7 @@ BRAND_PENALTY = -10
 # OSM wikipedia tagı: "it:Fontana di Trevi" formatı
 WIKI_TAG_RE = re.compile(r"^[a-z-]{2,12}:.+")
 
-# Voyagent maraq kateqoriyaları → Geoapify kateqoriya id-ləri
+# Parleyway maraq kateqoriyaları → Geoapify kateqoriya id-ləri
 CATEGORY_MAP = {
     "history": "tourism.sights,tourism.attraction,heritage",
     "nature": "natural,leisure.park",

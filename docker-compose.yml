@@ -1,14 +1,15 @@
+# Local development stack (db + API + nginx-served frontend). Production runs on Vercel + Neon.
 services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: voyagent
-      POSTGRES_PASSWORD: voyagent
-      POSTGRES_DB: voyagent
+      POSTGRES_USER: parleyway
+      POSTGRES_PASSWORD: parleyway
+      POSTGRES_DB: parleyway
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - parleyway-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U voyagent"]
+      test: ["CMD-SHELL", "pg_isready -U parleyway"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -17,7 +18,8 @@ services:
     build: ./backend
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://voyagent:voyagent@db:5432/voyagent
+      DATABASE_URL: postgresql+asyncpg://parleyway:parleyway@db:5432/parleyway
+      DATABASE_URL_UNPOOLED: ""
     ports:
       - "8001:8000"
     depends_on:
@@ -32,4 +34,4 @@ services:
       - backend
 
 volumes:
-  pgdata:
+  parleyway-pgdata:

@@ -16,7 +16,7 @@ export default function PrintableItinerary({ trip, itinerary }: Props) {
   return (
     <div className="print-only px-2 font-sans text-[13px] text-black">
       <h1 className="font-display text-2xl font-extrabold">
-        Voyagent — {trip.city}
+        Parleyway — {trip.city}
       </h1>
       <p className="mb-4 font-mono text-xs">
         {trip.start_date} → {trip.end_date} · {trip.travelers} {t.people} · {t.budget}:{" "}
@@ -73,7 +73,7 @@ export default function PrintableItinerary({ trip, itinerary }: Props) {
       </p>
 
       <p className="mt-6 flex items-baseline justify-between gap-4 border-t border-gray-400 pt-2 text-[10px] text-gray-600">
-        <span className="font-display text-xs font-bold text-black">Voyagent</span>
+        <span className="font-display text-xs font-bold text-black">Parleyway</span>
         <span className="text-right">
           Rates by exchangerate-api.com · Weather by open-meteo.com · Map data © OpenStreetMap
           contributors · Places via Geoapify · Images via Wikipedia

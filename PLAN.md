@@ -1,4 +1,4 @@
-# Voyagent — AI Multi-Agent Səyahət Planlaşdırıcı: İmplementasiya Planı
+# Parleyway — AI Multi-Agent Səyahət Planlaşdırıcı: İmplementasiya Planı
 
 ## Context
 
@@ -23,7 +23,7 @@ Div Academy AI Engineering capstone layihəsi. İstifadəçi büdcə, tarixlər,
 ## Repo strukturu
 
 ```
-Voyagent/
+Parleyway/
 ├── docker-compose.yml          # backend + db + frontend
 ├── .env.example                # API açarları, provider seçimi
 ├── PLAN.md                     # bu plan (repoya kopyalanır)

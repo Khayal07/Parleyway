@@ -7,7 +7,7 @@ import httpx
 
 from ..config import settings
 
-logger = logging.getLogger("voyagent.llm")
+logger = logging.getLogger("parleyway.llm")
 
 PROVIDERS = {
     "openai": {

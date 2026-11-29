@@ -6,7 +6,7 @@ DB əlçatmaz olsa səssizcə yalnız yaddaşla işləyir (servis funksiyaları 
 import logging
 from typing import Any
 
-logger = logging.getLogger("voyagent.cache")
+logger = logging.getLogger("parleyway.cache")
 
 # "cache-də yoxdur" ilə "cache-də None var" fərqi üçün sentinel
 MISS = object()

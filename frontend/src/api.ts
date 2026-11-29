@@ -3,8 +3,11 @@ import type { AgentMsg, AuthResponse, Itinerary, Trip, TripDetail, TripInput } f
 // QEYD: token localStorage-də saxlanılır — SSE EventSource header qoya bilmədiyi üçün token
 // query param ilə göndərilməli, bu da httpOnly cookie keçidini çətinləşdirir. XSS riski React
 // auto-escaping və raw HTML inyeksiyası olmayan kod sayəsində qəbul edilən qalıq risk kimi qalır.
-const TOKEN_KEY = "voyagent-token";
-const EMAIL_KEY = "voyagent-email";
+const TOKEN_KEY = "parleyway-token";
+const EMAIL_KEY = "parleyway-email";
+
+// Deployed: the API lives on its own origin (VITE_API_URL). Local dev: empty, Vite proxies /api.
+const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -32,7 +35,7 @@ function authHeaders(): Record<string, string> {
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(url, {
+  const resp = await fetch(`${API_BASE}${url}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...authHeaders(), ...init?.headers },
   });
@@ -101,7 +104,7 @@ export interface StreamHandlers {
 export function openTripStream(tripId: string, handlers: StreamHandlers): () => void {
   // EventSource header qoya bilmir — token query param ilə göndərilir
   const token = getToken() ?? "";
-  const es = new EventSource(`/api/trips/${tripId}/stream?token=${encodeURIComponent(token)}`);
+  const es = new EventSource(`${API_BASE}/api/trips/${tripId}/stream?token=${encodeURIComponent(token)}`);
 
   es.addEventListener("agent_message", (e) => handlers.onMessage(JSON.parse(e.data)));
   es.addEventListener("status", (e) => handlers.onStatus(JSON.parse(e.data).status));

@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, Uuid, func
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -40,7 +40,9 @@ class Trip(Base):
     share_token: Mapped[str | None] = mapped_column(String(32), unique=True, index=True, nullable=True)
     language: Mapped[str] = mapped_column(String(2), default="en")
     status: Mapped[str] = mapped_column(String(20), default="pending")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    # Set when a stream request claims the trip and starts the agents (stale-run detection)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User | None"] = relationship(back_populates="trips")
     messages: Mapped[list["AgentMessage"]] = relationship(back_populates="trip", order_by="AgentMessage.id")
@@ -80,3 +82,15 @@ class Itinerary(Base):
     lodging: Mapped[dict | None] = mapped_column(JSONColumn, nullable=True)
 
     trip: Mapped[Trip] = relationship(back_populates="itinerary")
+
+
+class RateHit(Base):
+    """One counted request. Shared by every server instance, unlike an in-memory limiter."""
+
+    __tablename__ = "rate_hits"
+    __table_args__ = (Index("ix_rate_hits_lookup", "bucket", "key", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bucket: Mapped[str] = mapped_column(String(20))
+    key: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

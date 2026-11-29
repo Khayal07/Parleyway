@@ -7,7 +7,7 @@ import httpx
 
 from .cache import MISS, KVCache
 
-logger = logging.getLogger("voyagent.rates")
+logger = logging.getLogger("parleyway.rates")
 
 RATES_URL = "https://open.er-api.com/v6/latest/{base}"
 SUPPORTED = ("USD", "EUR", "AZN")

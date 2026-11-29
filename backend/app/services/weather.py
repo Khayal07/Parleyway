@@ -7,7 +7,7 @@ import httpx
 
 from .cache import MISS, KVCache
 
-logger = logging.getLogger("voyagent.weather")
+logger = logging.getLogger("parleyway.weather")
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 HORIZON_DAYS = 15  # bugün + 15 = Open-Meteo-nun 16 günlük limiti
