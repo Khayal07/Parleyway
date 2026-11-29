@@ -9,9 +9,12 @@ interface Props {
 
 export default function PoiThumb({ wiki, name, size = 40 }: Props) {
   const [url, setUrl] = useState<string | null>(null);
+  // Şəkil yüklənməsə (bloklandı, silindi) qırıq ikon və alt mətn əvəzinə heç nə göstərilmir
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
+    setFailed(false);
     if (wiki) {
       getThumb(wiki).then((u) => {
         if (alive) setUrl(u);
@@ -24,12 +27,13 @@ export default function PoiThumb({ wiki, name, size = 40 }: Props) {
     };
   }, [wiki]);
 
-  if (!url) return null;
+  if (!url || failed) return null;
   return (
     <img
       src={url}
       alt={name}
       loading="lazy"
+      onError={() => setFailed(true)}
       className="rounded-md object-cover"
       style={{ width: size, height: size }}
     />
