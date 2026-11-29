@@ -22,7 +22,8 @@ SHARE_LIMIT, SHARE_WINDOW_S = 30, 60
 DAY_S = 86_400
 
 
-def _too_many(retry_after: int, detail: str = "Həddindən çox sorğu — bir az sonra yenidən cəhd et") -> HTTPException:
+# Details are short codes; the frontend shows them in the user's language
+def _too_many(retry_after: int, detail: str = "rate_limited") -> HTTPException:
     return HTTPException(status_code=429, detail=detail, headers={"Retry-After": str(retry_after)})
 
 
@@ -71,9 +72,9 @@ async def check_trip_quota(session: AsyncSession, user_id) -> None:
     since = datetime.now(UTC) - timedelta(seconds=DAY_S)
     total = await session.scalar(select(func.count()).select_from(Trip).where(Trip.created_at > since))
     if (total or 0) >= settings.trips_per_day_total:
-        raise _too_many(3600, "Demo bu gün üçün limitə çatıb — sabah yenidən cəhd et")
+        raise _too_many(3600, "trip_quota_site")
     mine = await session.scalar(
         select(func.count()).select_from(Trip).where(Trip.user_id == user_id, Trip.created_at > since)
     )
     if (mine or 0) >= settings.trips_per_user_per_day:
-        raise _too_many(3600, "Gündəlik səyahət limitinə çatdın — sabah yenidən cəhd et")
+        raise _too_many(3600, "trip_quota_user")

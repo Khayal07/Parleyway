@@ -203,7 +203,7 @@ export default function App() {
 
         {error && (
           <div className="mb-4 rounded-lg border border-alert/40 bg-alert/5 px-4 py-3 text-sm text-alert">
-            {error}
+            {t.apiErrors[error] ?? error}
           </div>
         )}
 

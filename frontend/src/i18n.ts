@@ -31,6 +31,11 @@ export const translations = {
     errDates: "Invalid date range.",
     errMaxDays: "Trips up to {n} days are supported.",
     showOnMap: "Show on map",
+    apiErrors: {
+      rate_limited: "Too many requests — please try again in a moment.",
+      trip_quota_user: "You've reached today's trip limit — try again tomorrow.",
+      trip_quota_site: "The demo has reached today's limit — try again tomorrow.",
+    } as Record<string, string>,
     errMaxPlaces: "Up to {n} places per list.",
     requestFailed: "Request failed",
     unknownError: "Unknown error",
@@ -172,6 +177,11 @@ export const translations = {
     errDates: "Tarix aralığı düzgün deyil.",
     errMaxDays: "Maksimum {n} günlük səyahət dəstəklənir.",
     showOnMap: "Xəritədə göstər",
+    apiErrors: {
+      rate_limited: "Həddindən çox sorğu — bir az sonra yenidən cəhd et.",
+      trip_quota_user: "Gündəlik səyahət limitinə çatdın — sabah yenidən cəhd et.",
+      trip_quota_site: "Demo bu gün üçün limitə çatıb — sabah yenidən cəhd et.",
+    } as Record<string, string>,
     errMaxPlaces: "Hər siyahıda ən çox {n} yer.",
     requestFailed: "Sorğu alınmadı",
     unknownError: "Naməlum xəta",

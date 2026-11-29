@@ -54,7 +54,7 @@ export default function AuthForm({ onAuthed }: Props) {
           </div>
         </div>
 
-        {error && <p className="mt-4 text-sm text-alert">{error}</p>}
+        {error && <p className="mt-4 text-sm text-alert">{t.apiErrors[error] ?? error}</p>}
 
         <button
           type="submit" disabled={busy}
