@@ -261,3 +261,22 @@ async def test_patch_ownership_and_status(client, session):
     planning = await make_planned_trip(session, await owner_id(client, headers_a), status="planning")
     resp = await client.patch(f"/api/trips/{planning.id}/itinerary", json=body, headers=headers_a)
     assert resp.status_code == 409  # plan hazır deyil
+
+
+async def test_list_trips_includes_plan_summary(client, session):
+    headers = await register_user(client)
+    uid = await owner_id(client, headers)
+    done = await make_done_trip(session, user_id=uid)
+    session.add(Itinerary(
+        trip_id=done.id, total_cost=310,
+        days=[{"day": 1, "items": [{"name": "A"}, {"name": "B"}]}, {"day": 2, "items": [{"name": "C"}]}],
+    ))
+    pending = Trip(
+        city="Paris", start_date=date(2026, 7, 20), end_date=date(2026, 7, 21),
+        budget=500.0, currency="USD", travelers=1, interests=[], language="en", status="failed", user_id=uid,
+    )
+    session.add(pending)
+    await session.commit()
+    data = {t["city"]: t for t in (await client.get("/api/trips", headers=headers)).json()}
+    assert data["Rome"]["total_cost"] == 310 and data["Rome"]["stops"] == 3
+    assert data["Paris"]["total_cost"] is None and data["Paris"]["stops"] is None

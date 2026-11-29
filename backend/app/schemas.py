@@ -45,9 +45,9 @@ class TripCreate(BaseModel):
     @model_validator(mode="after")
     def check_dates(self):
         if self.end_date < self.start_date:
-            raise ValueError("end_date start_date-dən əvvəl ola bilməz")
+            raise ValueError("end_before_start")
         if (self.end_date - self.start_date).days + 1 > MAX_TRIP_DAYS:
-            raise ValueError(f"Maksimum {MAX_TRIP_DAYS} günlük səyahət dəstəklənir")
+            raise ValueError("trip_too_long")
         # Yer/maraq siyahıları: boşları at, hər adı 80 simvola kəs (POI kateqoriya axtarışı client
         # təmizliyindən asılı qalmasın)
         self.must_visit = [s.strip()[:80] for s in self.must_visit if s and s.strip()]
@@ -102,6 +102,12 @@ class TripOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class TripListItem(TripOut):
+    # Summary of the finished plan for the trips list (None while planning or after a failure)
+    total_cost: float | None = None
+    stops: int | None = None
 
 
 class ShareOut(BaseModel):

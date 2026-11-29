@@ -6,7 +6,7 @@ import Landing from "./components/Landing";
 import MissionControl from "./components/MissionControl";
 import MyTrips from "./components/MyTrips";
 import PrintableItinerary from "./components/PrintableItinerary";
-import TripForm from "./components/TripForm";
+import PlannerHome from "./components/PlannerHome";
 import { LangContext, getInitialLang, translations, type Lang } from "./i18n";
 import { derivePhase, initialStreamState, streamReducer } from "./streamState";
 import type { Trip, TripInput } from "./types";
@@ -199,7 +199,7 @@ export default function App() {
             <h1 className="font-display text-3xl font-semibold tracking-tight">
               Parleyway<span className="text-primary">.</span>
             </h1>
-            <p className="font-mono text-[11px] tracking-[0.25em] text-muted">{t.tagline}</p>
+            <p className="whitespace-nowrap font-mono text-[11px] tracking-[0.25em] text-muted">{t.tagline}</p>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
             {!userEmail && !shareToken && (
@@ -296,7 +296,7 @@ export default function App() {
           </div>
         ) : view === "myTrips" ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <MyTrips onOpen={openPastTrip} onError={handleApiError} />
+            <MyTrips onOpen={openPastTrip} onNew={() => setView("planner")} onError={handleApiError} />
           </div>
         ) : (
           <AnimatePresence mode="wait">
@@ -307,9 +307,9 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96, filter: "blur(4px)" }}
                 transition={{ duration: 0.3 }}
-                className="mx-auto w-full max-w-xl overflow-y-auto py-6"
+                className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-2 sm:pt-4"
               >
-                <TripForm onSubmit={start} busy={false} />
+                <PlannerHome onSubmit={start} onOpenTrip={openPastTrip} />
               </motion.div>
             ) : (
               <motion.div

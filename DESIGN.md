@@ -60,3 +60,11 @@ Single control vocabulary everywhere: 8px-radius inputs and buttons, visible foc
 ## Landing
 
 Signed-out visitors see `Landing.tsx`: hero (headline, CTAs, a Rome route poster), a four-agent strip, and a scripted sample negotiation. The poster and the negotiation board share one "paper" look: `--color-paper` cream, 1px ink border, hard offset ink shadow (`6px` phone / `8px` desktop). The board plays once when it scrolls into view (IntersectionObserver), one message per second; the side poster's pins turn alert-red while stops break the budget or schedule and the route draws in on the deal. Reduced motion shows the final state. On phones the board's rows become cards (agent · time, status, message). Sign in / sign up open `AuthForm` in a dialog (Esc or backdrop closes it).
+
+## Signed-in screens
+
+The trip form (`PlannerHome.tsx` + `TripForm.tsx`) uses the same ink border and hard offset shadow as the landing posters, with a "mission brief" eyebrow. On `lg` and up a side column shows the four agents on standby (paper card) and the last trip; below `lg` only the form shows. `MyTrips.tsx` is a card grid: each card has a decorative route doodle (`TripSketch.tsx`, stable per trip id, not the real route), city, dates, travelers, spent / budget, stop count and a status chip. The planning screen (stream, map, itinerary) is unchanged.
+
+## Errors
+
+The API returns short error codes as `detail` (`email_taken`, `trip_quota_user`, `planning_failed`, …; validation errors too, via a `RequestValidationError` handler). The UI translates them with `t.apiErrors`, so every message follows the selected language.

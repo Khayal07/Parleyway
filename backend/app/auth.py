@@ -39,13 +39,13 @@ async def get_current_user(
     auth_header = request.headers.get("Authorization", "")
     raw = auth_header.removeprefix("Bearer ").strip() if auth_header.startswith("Bearer ") else token
     if not raw:
-        raise HTTPException(status_code=401, detail="Token tələb olunur")
+        raise HTTPException(status_code=401, detail="token_required")
     try:
         payload = jwt.decode(raw, settings.jwt_secret, algorithms=["HS256"])
         user_id = uuid.UUID(payload["sub"])
     except (jwt.InvalidTokenError, KeyError, ValueError):
-        raise HTTPException(status_code=401, detail="Token etibarsızdır")
+        raise HTTPException(status_code=401, detail="token_invalid")
     user = await session.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=401, detail="İstifadəçi tapılmadı")
+        raise HTTPException(status_code=401, detail="user_not_found")
     return user

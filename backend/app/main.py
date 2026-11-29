@@ -1,7 +1,9 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
@@ -30,6 +32,28 @@ async def lifespan(app: FastAPI):
 # Interactive docs are a dev convenience; in production they only map the attack surface
 _docs = {} if settings.debug_endpoints else {"docs_url": None, "redoc_url": None, "openapi_url": None}
 app = FastAPI(title="Parleyway API", lifespan=lifespan, **_docs)
+
+# Validator messages that are already error codes the frontend translates
+_VALIDATION_CODES = ("end_before_start", "trip_too_long")
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """Every error detail is a short code; the frontend shows it in the user's language."""
+    code = "invalid_input"
+    for err in exc.errors():
+        msg, loc = str(err.get("msg", "")), err.get("loc", ())
+        known = next((c for c in _VALIDATION_CODES if c in msg), None)
+        if known:
+            code = known
+            break
+        if "email" in loc:
+            code = "invalid_email"
+            break
+        if "password" in loc:
+            code = "password_too_short" if err.get("type") == "string_too_short" else "invalid_password"
+            break
+    return JSONResponse(status_code=422, content={"detail": code})
 
 _SECURITY_HEADERS = [
     (b"x-content-type-options", b"nosniff"),
@@ -101,7 +125,7 @@ async def debug_llm():
     except Exception:
         # Xəta detalı log-a yazılır, provider məlumatı client-ə sızmasın
         logger.exception("debug_llm uğursuz")
-        raise HTTPException(status_code=502, detail="Hər iki provider uğursuz")
+        raise HTTPException(status_code=502, detail="llm_unavailable")
     return {
         "content": result.content,
         "provider": result.provider,

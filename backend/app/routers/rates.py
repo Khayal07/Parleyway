@@ -10,8 +10,8 @@ router = APIRouter(prefix="/api/rates", tags=["rates"])
 async def rates(base: str = Query("USD")):
     base = base.upper()
     if base not in SUPPORTED:
-        raise HTTPException(status_code=422, detail=f"base bunlardan biri olmalıdır: {', '.join(SUPPORTED)}")
+        raise HTTPException(status_code=422, detail="unsupported_currency")
     result = await get_rates(base)
     if result is None:
-        raise HTTPException(status_code=503, detail="Məzənnə servisi əlçatmazdır")
+        raise HTTPException(status_code=503, detail="rates_unavailable")
     return {"base": base, "rates": result}

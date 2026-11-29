@@ -25,7 +25,7 @@ export default function AuthForm({ onAuthed, initialMode = "login", embedded = f
       setAuth(resp.token, resp.email);
       onAuthed(resp.email);
     } catch (err) {
-      setError(err instanceof Error && err.message !== "Request failed" ? err.message : t.requestFailed);
+      setError(err instanceof Error && err.message ? err.message : "request_failed");
     } finally {
       setBusy(false);
     }

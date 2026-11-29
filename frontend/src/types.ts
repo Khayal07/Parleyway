@@ -16,6 +16,9 @@ export interface Trip extends TripInput {
   id: string;
   status: string;
   created_at?: string;
+  // Only in the trips list: summary of the finished plan
+  total_cost?: number | null;
+  stops?: number | null;
 }
 
 export interface AuthResponse {

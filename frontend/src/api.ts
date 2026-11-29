@@ -39,13 +39,16 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...authHeaders(), ...init?.headers },
   });
-  if (resp.status === 401) {
-    clearAuth();
-    throw new SessionExpiredError();
-  }
   if (!resp.ok) {
     const body = await resp.json().catch(() => null);
-    throw new Error(body?.detail?.[0]?.msg ?? body?.detail ?? "Request failed");
+    // Error details are short codes; the UI translates them (i18n apiErrors)
+    const code = typeof body?.detail === "string" ? body.detail : "request_failed";
+    // A wrong password is a 401 too, but it is not an expired session
+    if (resp.status === 401 && code !== "invalid_credentials") {
+      clearAuth();
+      throw new SessionExpiredError();
+    }
+    throw new Error(code);
   }
   return resp.json();
 }
@@ -116,14 +119,14 @@ export function openTripStream(tripId: string, handlers: StreamHandlers): () => 
   es.addEventListener("error", (e) => {
     if (e instanceof MessageEvent && e.data) {
       // Server tərəfli "error" hadisəsi (planlaşdırma uğursuz)
-      handlers.onError(JSON.parse(e.data).detail ?? "Naməlum xəta");
+      handlers.onError(JSON.parse(e.data).detail ?? "request_failed");
       es.close();
       return;
     }
     // Datasız error = bağlantı düşdü (şəbəkə/401). EventSource CONNECTING-də avto-reconnect edir;
     // yalnız qapanmış vəziyyətdə istifadəçiyə bildiririk ki, ekran səssizcə donmasın.
     if (es.readyState === EventSource.CLOSED) {
-      handlers.onError("Bağlantı kəsildi — yenidən cəhd edin");
+      handlers.onError("connection_lost");
     }
   });
 

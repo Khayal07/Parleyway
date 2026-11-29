@@ -18,7 +18,7 @@ async def register(data: RegisterIn, session: AsyncSession = Depends(get_session
     email = data.email.lower().strip()
     existing = await session.execute(select(User).where(User.email == email))
     if existing.scalar_one_or_none() is not None:
-        raise HTTPException(status_code=409, detail="Bu email artıq qeydiyyatdadır")
+        raise HTTPException(status_code=409, detail="email_taken")
     user = User(email=email, password_hash=hash_password(data.password))
     session.add(user)
     await session.commit()
@@ -32,7 +32,7 @@ async def login(data: LoginIn, session: AsyncSession = Depends(get_session)):
     result = await session.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if user is None or not verify_password(data.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Email və ya parol yanlışdır")
+        raise HTTPException(status_code=401, detail="invalid_credentials")
     return TokenOut(token=create_token(user.id), email=user.email)
 
 

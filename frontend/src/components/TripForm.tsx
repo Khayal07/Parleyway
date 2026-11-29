@@ -64,9 +64,13 @@ export default function TripForm({ onSubmit, busy }: Props) {
   const label = "mb-1 block font-mono text-[11px] tracking-wider text-muted uppercase";
 
   return (
-    <form onSubmit={handleSubmit} className="panel panel-lg p-6 sm:p-8">
-      <h2 className="font-display text-2xl font-semibold tracking-tight">{t.formTitle}</h2>
-      <p className="mb-6 mt-1 text-sm text-muted">{t.formSubtitle}</p>
+    <form
+      onSubmit={handleSubmit}
+      className="mr-1.5 rounded-md border border-ink bg-bg p-5 shadow-[6px_6px_0_var(--color-ink)] sm:mr-0 sm:p-8 sm:shadow-[8px_8px_0_var(--color-ink)]"
+    >
+      <span className="font-mono text-[11px] tracking-[0.18em] text-primary-deep sm:text-xs">{t.home.eyebrow}</span>
+      <h2 className="mt-2 font-display text-[30px] font-medium leading-tight tracking-tight sm:text-[38px]">{t.formTitle}</h2>
+      <p className="mb-6 mt-1.5 text-sm text-muted sm:text-[15px]">{t.formSubtitle}</p>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
@@ -111,7 +115,7 @@ export default function TripForm({ onSubmit, busy }: Props) {
               return (
                 <button
                   key={key} type="button" onClick={() => toggleInterest(key)} aria-pressed={active}
-                  className={`rounded-full border px-3 py-1.5 text-sm transition-all active:translate-y-px ${
+                  className={`rounded-full border px-3.5 py-2 text-sm transition-all active:translate-y-px ${
                     active
                       ? "border-primary bg-primary text-white shadow-panel"
                       : "border-line bg-bg text-ink hover:-translate-y-px hover:border-muted hover:shadow-panel"
@@ -136,7 +140,7 @@ export default function TripForm({ onSubmit, busy }: Props) {
                 type="button"
                 onClick={() => setPace(p)}
                 aria-pressed={pace === p}
-                className={`px-3 py-1.5 transition-colors ${
+                className={`px-3.5 py-2 transition-colors ${
                   pace === p ? "bg-ink text-white" : "text-muted hover:text-ink"
                 }`}
               >
@@ -145,7 +149,7 @@ export default function TripForm({ onSubmit, busy }: Props) {
             ))}
           </div>
         </div>
-        <div className="sm:col-span-2">
+        <div>
           <label className={label} htmlFor="must-visit">{t.mustVisit}</label>
           <textarea
             id="must-visit"
@@ -156,7 +160,7 @@ export default function TripForm({ onSubmit, busy }: Props) {
             onChange={(e) => setMustVisitText(e.target.value)}
           />
         </div>
-        <div className="sm:col-span-2">
+        <div>
           <label className={label} htmlFor="avoid">{t.avoidPlaces}</label>
           <textarea
             id="avoid"

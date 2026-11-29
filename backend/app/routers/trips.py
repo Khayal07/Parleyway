@@ -20,7 +20,7 @@ from ..db import get_session, get_sessionmaker
 from ..models import AgentMessage, Itinerary, Trip, User
 from ..orchestrator import run_trip_planning
 from ..ratelimit import check_trip_quota, limit_share
-from ..schemas import ItineraryOut, ItineraryUpdate, ShareOut, TripCreate, TripDetail, TripOut
+from ..schemas import ItineraryOut, ItineraryUpdate, ShareOut, TripCreate, TripDetail, TripListItem, TripOut
 
 logger = logging.getLogger("parleyway.trips")
 
@@ -54,15 +54,25 @@ async def create_trip(
     return trip
 
 
-@router.get("", response_model=list[TripOut])
+@router.get("", response_model=list[TripListItem])
 async def list_trips(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
 ):
     result = await session.execute(
-        select(Trip).where(Trip.user_id == user.id).order_by(Trip.created_at.desc())
+        select(Trip, Itinerary.total_cost, Itinerary.days)
+        .outerjoin(Itinerary, Itinerary.trip_id == Trip.id)
+        .where(Trip.user_id == user.id)
+        .order_by(Trip.created_at.desc())
     )
-    return result.scalars().all()
+    items = []
+    for trip, total_cost, days in result.all():
+        item = TripListItem.model_validate(trip)
+        if total_cost is not None:
+            item.total_cost = float(total_cost)
+            item.stops = sum(len(d.get("items", [])) for d in days or [])
+        items.append(item)
+    return items
 
 
 # QEYD: /{trip_id}-dən ƏVVƏL elan olunmalıdır ("shared" UUID kimi parse olunmasın)
@@ -81,7 +91,7 @@ async def get_shared_trip(
     )
     trip = result.scalar_one_or_none()
     if trip is None:
-        raise HTTPException(status_code=404, detail="Paylaşma linki etibarsızdır")
+        raise HTTPException(status_code=404, detail="share_link_invalid")
     return trip
 
 
@@ -95,7 +105,7 @@ async def share_trip(
     result = await session.execute(select(Trip).where(Trip.id == trip_id))
     trip = result.scalar_one_or_none()
     if trip is None or trip.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Trip tapılmadı")
+        raise HTTPException(status_code=404, detail="trip_not_found")
     if not trip.share_token:
         # Toqquşma astronomik dərəcədə az ehtimallıdır, amma yenə də təkrar cəhd edilir
         for _ in range(3):
@@ -107,7 +117,7 @@ async def share_trip(
                 await session.rollback()
                 await session.refresh(trip)
         else:
-            raise HTTPException(status_code=500, detail="Paylaşma tokeni yaradıla bilmədi")
+            raise HTTPException(status_code=500, detail="share_failed")
     return ShareOut(token=trip.share_token)
 
 
@@ -125,7 +135,7 @@ async def get_trip(
     trip = result.scalar_one_or_none()
     # özgə trip-də 404 — mövcudluq məlumatı sızmasın
     if trip is None or trip.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Trip tapılmadı")
+        raise HTTPException(status_code=404, detail="trip_not_found")
     return trip
 
 
@@ -145,15 +155,15 @@ async def update_itinerary(
     )
     trip = result.scalar_one_or_none()
     if trip is None or trip.user_id != user.id or trip.itinerary is None:
-        raise HTTPException(status_code=404, detail="Trip tapılmadı")
+        raise HTTPException(status_code=404, detail="trip_not_found")
     if trip.status != "done":
-        raise HTTPException(status_code=409, detail="Plan hələ hazır deyil")
+        raise HTTPException(status_code=409, detail="plan_not_ready")
 
     itinerary = trip.itinerary
     stored_days = {d["day"]: d for d in itinerary.days}
 
     if {d.day for d in data.days} != set(stored_days):
-        raise HTTPException(status_code=422, detail="Gün dəsti mövcud planla üst-üstə düşmür")
+        raise HTTPException(status_code=422, detail="itinerary_days_mismatch")
 
     # Yalnız planda artıq olan item-lar qəbul edilir — kənardan item inject etmək mümkün deyil.
     # Eyni yer birdən çox gündə ola bilər, ona görə ad başına icazəli say (Counter) izlənir;
@@ -173,15 +183,15 @@ async def update_itinerary(
         for name in d.items:
             key = name.casefold()
             if key not in pool:
-                raise HTTPException(status_code=422, detail=f"Naməlum yer: {name}")
+                raise HTTPException(status_code=422, detail="unknown_place")
             used[key] += 1
             if used[key] > available[key]:
-                raise HTTPException(status_code=422, detail=f"Təkrarlanan yer: {name}")
+                raise HTTPException(status_code=422, detail="duplicate_place")
             items.append(pool[key])
         new_days.append({"day": d.day, "items": items})
         weather.append(stored_days[d.day].get("weather"))
     if not used:
-        raise HTTPException(status_code=422, detail="Ən azı bir yer qalmalıdır")
+        raise HTTPException(status_code=422, detail="itinerary_empty")
 
     schedule, total_cost = planner.build_schedule(trip, new_days, weather=weather, lodging=itinerary.lodging)
     itinerary.days = schedule
@@ -206,7 +216,7 @@ async def stream_trip(
     """
     trip = await session.get(Trip, trip_id)
     if trip is None or trip.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Trip tapılmadı")
+        raise HTTPException(status_code=404, detail="trip_not_found")
 
     claimed = await _claim(session, trip_id)
     await _fail_if_stale(session, trip_id)
