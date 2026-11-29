@@ -165,6 +165,10 @@ h1, h2, h3 {
   background: oklch(0.95 0.008 260);
   font-family: var(--font-body);
 }
+.leaflet-tile-pane .map-tiles {
+  /* OSM plitələri parlaqdır — marşrut rəngləri önə çıxsın deyə bir az sakitləşdirilir */
+  filter: saturate(0.55) brightness(1.04) contrast(0.92);
+}
 .leaflet-popup-content-wrapper,
 .leaflet-popup-tip {
   background: #fff;

@@ -10,9 +10,10 @@ import PoiThumb from "./PoiThumb";
 // Gün palitrası — işıqlı xəritədə oxunan tünd tonlar; HUD/ItineraryPanel ilə paylaşılır
 export const DAY_COLORS = ["#9a6a10", "#33568f", "#7b4bab", "#1f7a4d", "#b03052"];
 
-const TILE_URL = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
+// OpenStreetMap standart plitələri — açar tələb etmir (CARTO basemaps artıq açar istəyir)
+const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const TILE_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
 // isNew: marker ilk dəfə görünür — yumşaq düşmə (geo-drop)
 function numberIcon(color: string, n: number, isNew: boolean) {
@@ -210,7 +211,7 @@ export default function MapView({
         scrollWheelZoom
         zoomControl={false}
       >
-        <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} />
+        <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} maxZoom={19} className="map-tiles" />
 
         {/* Yekundan əvvəl: son təklifin nöqtələri (qızılı) */}
         {days.length === 0 &&

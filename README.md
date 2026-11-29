@@ -19,7 +19,7 @@ Cost and distance checks run in code — the LLM is only called for generating p
 - **Backend:** FastAPI (Python 3.12), SQLAlchemy async, SSE streaming
 - **DB:** PostgreSQL 16
 - **LLM:** OpenAI `gpt-4o-mini` (primary) + OpenRouter free models (automatic fallback)
-- **Frontend:** React 19 + Vite + Tailwind CSS 4, Leaflet (CARTO Voyager tiles), EN/AZ language switch
+- **Frontend:** React 19 + Vite + Tailwind CSS 4, Leaflet (OpenStreetMap tiles), EN/AZ language switch
 - **Geocoding:** Nominatim (OpenStreetMap) — free, no API key
 - **Hosting:** Vercel (frontend + FastAPI as a Vercel Function) and Neon Postgres
 - **Local:** Docker Compose, 3 services (db, backend, frontend)
