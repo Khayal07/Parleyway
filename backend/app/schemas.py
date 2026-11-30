@@ -135,3 +135,5 @@ class StreamTicketOut(BaseModel):
 class TripDetail(TripOut):
     messages: list[AgentMessageOut] = []
     itinerary: ItineraryOut | None = None
+    # Owner view only: whether a public share link is currently on
+    shared: bool = False

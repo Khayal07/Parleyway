@@ -121,6 +121,21 @@ async def share_trip(
     return ShareOut(token=trip.share_token)
 
 
+@router.delete("/{trip_id}/share", status_code=204)
+async def unshare_trip(
+    trip_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    """Turns the public link off: the old link stops working, sharing again makes a new one."""
+    trip = await session.get(Trip, trip_id)
+    if trip is None or trip.user_id != user.id:
+        raise HTTPException(status_code=404, detail="trip_not_found")
+    if trip.share_token is not None:
+        trip.share_token = None
+        await session.commit()
+
+
 @router.get("/{trip_id}", response_model=TripDetail)
 async def get_trip(
     trip_id: uuid.UUID,
@@ -136,7 +151,9 @@ async def get_trip(
     # özgə trip-də 404 — mövcudluq məlumatı sızmasın
     if trip is None or trip.user_id != user.id:
         raise HTTPException(status_code=404, detail="trip_not_found")
-    return trip
+    detail = TripDetail.model_validate(trip)
+    detail.shared = trip.share_token is not None
+    return detail
 
 
 @router.patch("/{trip_id}/itinerary", response_model=ItineraryOut)

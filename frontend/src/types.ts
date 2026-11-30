@@ -19,6 +19,8 @@ export interface Trip extends TripInput {
   // Only in the trips list: summary of the finished plan
   total_cost?: number | null;
   stops?: number | null;
+  // Owner view: a public share link is on
+  shared?: boolean;
 }
 
 export interface AuthResponse {

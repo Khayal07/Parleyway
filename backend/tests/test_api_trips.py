@@ -305,3 +305,29 @@ async def test_list_trips_includes_plan_summary(client, session):
     data = {t["city"]: t for t in (await client.get("/api/trips", headers=headers)).json()}
     assert data["Rome"]["total_cost"] == 310 and data["Rome"]["stops"] == 3
     assert data["Paris"]["total_cost"] is None and data["Paris"]["stops"] is None
+
+
+async def test_unshare_turns_the_link_off(client, session):
+    headers = await register_user(client)
+    trip = await make_done_trip(session, user_id=await owner_id(client, headers))
+    token = (await client.post(f"/api/trips/{trip.id}/share", headers=headers)).json()["token"]
+    assert (await client.get(f"/api/trips/{trip.id}", headers=headers)).json()["shared"] is True
+    assert (await client.get(f"/api/trips/shared/{token}")).status_code == 200
+
+    assert (await client.delete(f"/api/trips/{trip.id}/share", headers=headers)).status_code == 204
+    assert (await client.get(f"/api/trips/shared/{token}")).status_code == 404
+    assert (await client.get(f"/api/trips/{trip.id}", headers=headers)).json()["shared"] is False
+
+    # Sharing again gives a new link; the old one stays dead
+    new_token = (await client.post(f"/api/trips/{trip.id}/share", headers=headers)).json()["token"]
+    assert new_token != token
+    assert (await client.get(f"/api/trips/shared/{token}")).status_code == 404
+
+
+async def test_only_owner_can_unshare(client, session):
+    owner = await register_user(client, email="owner2@example.com")
+    stranger = await register_user(client, email="stranger2@example.com")
+    trip = await make_done_trip(session, user_id=await owner_id(client, owner))
+    token = (await client.post(f"/api/trips/{trip.id}/share", headers=owner)).json()["token"]
+    assert (await client.delete(f"/api/trips/{trip.id}/share", headers=stranger)).status_code == 404
+    assert (await client.get(f"/api/trips/shared/{token}")).status_code == 200

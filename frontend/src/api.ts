@@ -39,6 +39,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...authHeaders(), ...init?.headers },
   });
+  if (resp.ok && resp.status === 204) return undefined as T;
   if (!resp.ok) {
     const body = await resp.json().catch(() => null);
     // Error details are short codes; the UI translates them (i18n apiErrors)
@@ -75,6 +76,11 @@ export function getTrip(tripId: string): Promise<TripDetail> {
 
 export function shareTrip(tripId: string): Promise<{ token: string }> {
   return request(`/api/trips/${tripId}/share`, { method: "POST" });
+}
+
+// Turns the public link off; sharing again creates a new link
+export function unshareTrip(tripId: string): Promise<void> {
+  return request(`/api/trips/${tripId}/share`, { method: "DELETE" });
 }
 
 // Auth tələb etmir — token bilən hər kəs oxu-yalnız baxır

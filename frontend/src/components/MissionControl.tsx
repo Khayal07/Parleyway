@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { shareTrip } from "../api";
+import { useEffect, useState } from "react";
+import { shareTrip, unshareTrip } from "../api";
 import { useAgentStatuses } from "../hooks/useAgentStatuses";
 import { useLivePoints } from "../hooks/useLivePoints";
 import { useT } from "../i18n";
@@ -39,10 +39,28 @@ export default function MissionControl({
 }: Props) {
   const t = useT();
   const [copied, setCopied] = useState(false);
+  const [shared, setShared] = useState(Boolean(trip.shared));
+  const [unshared, setUnshared] = useState(false);
+  useEffect(() => {
+    setShared(Boolean(trip.shared));
+    setUnshared(false);
+  }, [trip.id, trip.shared]);
+
+  const handleUnshare = async () => {
+    try {
+      await unshareTrip(trip.id);
+      setShared(false);
+      setUnshared(true);
+      setTimeout(() => setUnshared(false), 2500);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : t.requestFailed);
+    }
+  };
 
   const handleShare = async () => {
     try {
       const { token } = await shareTrip(trip.id);
+      setShared(true);
       const url = `${window.location.origin}/?share=${token}`;
       try {
         await navigator.clipboard.writeText(url);
@@ -94,14 +112,26 @@ export default function MissionControl({
               {trip.budget} {trip.currency} · {trip.travelers} {t.people}
             </span>
             {!readOnly && phase === "done" && (
-              <button
-                onClick={handleShare}
-                className={`ml-auto rounded-lg border border-line px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider transition-all hover:bg-surface active:translate-y-px ${
-                  copied ? "text-ok" : "text-primary-deep"
-                }`}
-              >
-                {copied ? `✓ ${t.shareCopied}` : t.share}
-              </button>
+              <span className="ml-auto flex items-center gap-1.5">
+                {unshared && <span className="font-mono text-[11px] text-muted">✓ {t.unshared}</span>}
+                {shared && !copied && (
+                  <button
+                    onClick={handleUnshare}
+                    title={t.unshareHint}
+                    className="rounded-lg border border-line px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-muted transition-all hover:border-alert/40 hover:bg-alert/10 hover:text-alert active:translate-y-px"
+                  >
+                    {t.unshare}
+                  </button>
+                )}
+                <button
+                  onClick={handleShare}
+                  className={`rounded-lg border border-line px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider transition-all hover:bg-surface active:translate-y-px ${
+                    copied ? "text-ok" : "text-primary-deep"
+                  }`}
+                >
+                  {copied ? `✓ ${t.shareCopied}` : t.share}
+                </button>
+              </span>
             )}
             {readOnly && (
               <span className="ml-auto rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[10px] tracking-widest text-muted">
