@@ -13,6 +13,8 @@ async function fetchThumb(wiki: string): Promise<string | null> {
   const sep = wiki.indexOf(":");
   if (sep < 1) return null;
   const lang = wiki.slice(0, sep);
+  // The tag comes from map data: only a real language code may become part of a hostname
+  if (!/^[a-z]{2,3}(-[a-z]{2,8})?$/.test(lang)) return null;
   const title = wiki.slice(sep + 1).replace(/ /g, "_");
   try {
     const resp = await fetch(

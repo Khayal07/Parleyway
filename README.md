@@ -82,6 +82,9 @@ Vercel functions share no memory and may stop once a response is sent, so the ru
 ## Security and cost guards
 
 - JWT auth (bcrypt passwords); the API will not start with the default `JWT_SECRET` in production.
+- The session token never travels in a URL: the live stream (EventSource cannot send headers) opens with a
+  10-minute ticket that is valid for one trip's stream only. Login takes the same time for unknown emails.
+- User text (city, places, interests) is bounded, collapsed to one line and passed to the agents as data.
 - CORS whitelist (`CORS_ORIGINS`), security headers on API and frontend (CSP, HSTS, `X-Frame-Options`, `nosniff`).
 - Database-backed limits: login/register attempts per IP, sign-ups per IP per day, shared-link reads per IP,
   **trips per user per day** (`TRIPS_PER_USER_PER_DAY`, default 5) and a **site-wide daily cap**

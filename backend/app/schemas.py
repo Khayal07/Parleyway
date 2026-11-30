@@ -6,6 +6,10 @@ from pydantic import BaseModel, EmailStr, Field, model_validator
 MAX_TRIP_DAYS = 7
 
 
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
 class RegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=100)
@@ -13,7 +17,7 @@ class RegisterIn(BaseModel):
 
 class LoginIn(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=200)
 
 
 class TokenOut(BaseModel):
@@ -33,8 +37,8 @@ class TripCreate(BaseModel):
     city: str = Field(min_length=2, max_length=100)
     start_date: date
     end_date: date
-    budget: float = Field(gt=0)
-    currency: str = Field(default="USD", min_length=3, max_length=3)
+    budget: float = Field(gt=0, le=10_000_000)
+    currency: str = Field(default="USD", pattern="^[A-Z]{3}$")
     travelers: int = Field(default=1, ge=1, le=20)
     interests: list[str] = Field(default_factory=list, max_length=10)
     must_visit: list[str] = Field(default_factory=list, max_length=5)
@@ -50,9 +54,13 @@ class TripCreate(BaseModel):
             raise ValueError("trip_too_long")
         # Yer/maraq siyahıları: boşları at, hər adı 80 simvola kəs (POI kateqoriya axtarışı client
         # təmizliyindən asılı qalmasın)
-        self.must_visit = [s.strip()[:80] for s in self.must_visit if s and s.strip()]
-        self.avoid = [s.strip()[:80] for s in self.avoid if s and s.strip()]
-        self.interests = [s.strip()[:80] for s in self.interests if s and s.strip()]
+        # Whitespace (newlines, tabs) collapses to single spaces: these strings go into LLM prompts
+        self.city = _one_line(self.city)
+        if len(self.city) < 2:
+            raise ValueError("invalid_input")
+        self.must_visit = [_one_line(s)[:80] for s in self.must_visit if s and s.strip()]
+        self.avoid = [_one_line(s)[:80] for s in self.avoid if s and s.strip()]
+        self.interests = [_one_line(s)[:80] for s in self.interests if s and s.strip()]
         return self
 
 
@@ -71,6 +79,12 @@ class AgentMessageOut(BaseModel):
 class ItineraryDayUpdate(BaseModel):
     day: int = Field(ge=1)
     items: list[str] = Field(max_length=10)
+
+    @model_validator(mode="after")
+    def check_names(self):
+        if any(len(name) > 200 for name in self.items):
+            raise ValueError("invalid_input")
+        return self
 
 
 class ItineraryUpdate(BaseModel):
@@ -112,6 +126,10 @@ class TripListItem(TripOut):
 
 class ShareOut(BaseModel):
     token: str
+
+
+class StreamTicketOut(BaseModel):
+    ticket: str
 
 
 class TripDetail(TripOut):

@@ -66,7 +66,7 @@ export interface ItineraryDay {
   } | null;
 }
 
-export interface Lodging {
+interface Lodging {
   nightly: number;
   nights: number;
   rooms: number;

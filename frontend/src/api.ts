@@ -9,7 +9,7 @@ const EMAIL_KEY = "parleyway-email";
 // Deployed: the API lives on its own origin (VITE_API_URL). Local dev: empty, Vite proxies /api.
 const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
-export function getToken(): string | null {
+function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
@@ -102,12 +102,35 @@ export interface StreamHandlers {
   onItinerary: (itinerary: Itinerary) => void;
   onDone: () => void;
   onError: (detail: string) => void;
+  onAuthLost?: () => void;
 }
 
 export function openTripStream(tripId: string, handlers: StreamHandlers): () => void {
-  // EventSource header qoya bilmir — token query param ilə göndərilir
-  const token = getToken() ?? "";
-  const es = new EventSource(`${API_BASE}/api/trips/${tripId}/stream?token=${encodeURIComponent(token)}`);
+  // EventSource cannot send headers. Instead of putting the session token in the URL (where it
+  // would land in server logs and browser history) it asks for a short-lived ticket that only
+  // opens this one trip's stream.
+  let es: EventSource | null = null;
+  let closed = false;
+  request<{ ticket: string }>(`/api/trips/${encodeURIComponent(tripId)}/stream-ticket`, { method: "POST" })
+    .then(({ ticket }) => {
+      if (closed) return;
+      es = new EventSource(
+        `${API_BASE}/api/trips/${encodeURIComponent(tripId)}/stream?ticket=${encodeURIComponent(ticket)}`,
+      );
+      attachStream(es, handlers);
+    })
+    .catch((err) => {
+      if (closed) return;
+      if (err instanceof SessionExpiredError) handlers.onAuthLost?.();
+      else handlers.onError(err instanceof Error && err.message ? err.message : "request_failed");
+    });
+  return () => {
+    closed = true;
+    es?.close();
+  };
+}
+
+function attachStream(es: EventSource, handlers: StreamHandlers) {
 
   es.addEventListener("agent_message", (e) => handlers.onMessage(JSON.parse(e.data)));
   es.addEventListener("status", (e) => handlers.onStatus(JSON.parse(e.data).status));
@@ -129,6 +152,4 @@ export function openTripStream(tripId: string, handlers: StreamHandlers): () => 
       handlers.onError("connection_lost");
     }
   });
-
-  return () => es.close();
 }

@@ -1,10 +1,3 @@
-export interface DayWeather {
-  code: number;
-  t_max: number | null;
-  t_min: number | null;
-  precip: number | null;
-}
-
 /** WMO hava kodu → emoji (Open-Meteo weather_code). */
 export function weatherEmoji(code: number): string {
   if (code <= 1) return "☀️";

@@ -114,14 +114,39 @@ async def test_stream_replays_done_trip(client, session):
     assert "event: done" in text
 
 
-async def test_stream_accepts_token_query_param(client, session):
-    # EventSource header qoya bilmir — ?token= yolu
+async def test_stream_opens_with_a_ticket_not_the_session_token(client, session):
+    # EventSource cannot send headers; the long-lived token must never travel in the URL
     headers = await register_user(client)
     token = headers["Authorization"].removeprefix("Bearer ")
     trip = await make_done_trip(session, user_id=await owner_id(client, headers))
-    resp = await client.get(f"/api/trips/{trip.id}/stream?token={token}")
+
+    leaked = await client.get(f"/api/trips/{trip.id}/stream?token={token}")
+    assert leaked.status_code == 401
+
+    ticket = (await client.post(f"/api/trips/{trip.id}/stream-ticket", headers=headers)).json()["ticket"]
+    resp = await client.get(f"/api/trips/{trip.id}/stream?ticket={ticket}")
     assert resp.status_code == 200
     assert "event: done" in resp.text
+
+
+async def test_stream_ticket_is_scoped(client, session):
+    headers = await register_user(client)
+    uid = await owner_id(client, headers)
+    trip = await make_done_trip(session, user_id=uid)
+    other = await make_done_trip(session, user_id=uid)
+    ticket = (await client.post(f"/api/trips/{trip.id}/stream-ticket", headers=headers)).json()["ticket"]
+
+    # Another trip's stream, or any other endpoint, refuses the ticket
+    assert (await client.get(f"/api/trips/{other.id}/stream?ticket={ticket}")).status_code == 401
+    assert (await client.get("/api/trips", headers={"Authorization": f"Bearer {ticket}"})).status_code == 401
+
+
+async def test_stream_ticket_only_for_own_trip(client, session):
+    owner = await register_user(client, email="owner@example.com")
+    stranger = await register_user(client, email="stranger@example.com")
+    trip = await make_done_trip(session, user_id=await owner_id(client, owner))
+    resp = await client.post(f"/api/trips/{trip.id}/stream-ticket", headers=stranger)
+    assert resp.status_code == 404
 
 
 async def test_stream_unknown_trip_404(client):

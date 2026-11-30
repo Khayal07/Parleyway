@@ -73,6 +73,7 @@ export default function App() {
       onItinerary: (it) => dispatch({ type: "itinerary", itinerary: it }),
       onDone: () => {},
       onError: (detail) => setError(detail),
+      onAuthLost: () => handleApiError(new SessionExpiredError()),
     });
   };
 

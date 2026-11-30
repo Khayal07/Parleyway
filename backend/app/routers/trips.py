@@ -14,13 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..agents import planner
-from ..auth import get_current_user
+from ..auth import create_stream_ticket, get_current_user, get_stream_user
 from ..config import settings
 from ..db import get_session, get_sessionmaker
 from ..models import AgentMessage, Itinerary, Trip, User
 from ..orchestrator import run_trip_planning
 from ..ratelimit import check_trip_quota, limit_share
-from ..schemas import ItineraryOut, ItineraryUpdate, ShareOut, TripCreate, TripDetail, TripListItem, TripOut
+from ..schemas import ItineraryOut, ItineraryUpdate, ShareOut, StreamTicketOut, TripCreate, TripDetail, TripListItem, TripOut
 
 logger = logging.getLogger("parleyway.trips")
 
@@ -201,11 +201,24 @@ async def update_itinerary(
     return itinerary
 
 
+@router.post("/{trip_id}/stream-ticket", response_model=StreamTicketOut)
+async def stream_ticket(
+    trip_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    """EventSource cannot send headers: it opens the stream with this short-lived ticket."""
+    trip = await session.get(Trip, trip_id)
+    if trip is None or trip.user_id != user.id:
+        raise HTTPException(status_code=404, detail="trip_not_found")
+    return StreamTicketOut(ticket=create_stream_ticket(user.id, trip_id))
+
+
 @router.get("/{trip_id}/stream")
 async def stream_trip(
     trip_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_stream_user),
     sessionmaker=Depends(get_sessionmaker),
 ):
     """Live negotiation feed (SSE).
