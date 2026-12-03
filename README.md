@@ -160,7 +160,7 @@ Once the negotiation finishes, the map turns into a small mission-control HUD. E
 - **Mission timeline** — drag the scrubber to fly the camera along the route stop by stop.
 - **Live route animation** — press **Play route** and a marker travels the selected day's path while the trail draws behind it.
 - **Budget simulator** — a "what-if" slider. As you tighten the budget, the plan live-drops its most expensive non-essential stops (food and lodging are kept, and every day keeps at least one stop). **Apply** persists the trimmed plan via the validated itinerary endpoint; **A/B** opens a side-by-side comparison of the current vs. simulated plan (cost delta + removed places).
-- **Drag & drop editing** — reorder or remove stops in the itinerary drawer; times recalculate automatically.
+- **Drag & drop editing** — reorder or remove stops in the itinerary drawer; times recalculate automatically. An edit is never blocked, but if day 1 no longer fits after the landing or the last day runs past the time to leave for the airport, that day shows a warning.
 - **Read-only share** — the owner mints a token; anyone with `/?share=TOKEN` gets a view-only replay (no auth, no editing).
 
 The budget simulator and A/B comparison never invent new places — they only trim from the already-approved itinerary, so applying a variant reuses the same server-side validation as manual drag & drop.

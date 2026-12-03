@@ -217,6 +217,10 @@ export const translations = {
       assumedDeparture: "Flight home not given — assumed {time}",
       transferInfo: "{km} km · ~{min} min",
       stayAt: "Staying at {hotel}",
+      warnings: {
+        arrival: "This day no longer fits after your landing — move a place to another day.",
+        departure: "This day runs past the time to leave for the airport — move a place to another day.",
+      },
       events: {
         arrival: "Landing — transfer {from} → {to}",
         arrivalNoAirport: "Arrival in the city",
@@ -482,6 +486,10 @@ export const translations = {
       assumedDeparture: "Geri uçuş saatı verilmədi — {time} qəbul edildi",
       transferInfo: "{km} km · ~{min} dəq",
       stayAt: "Qalınan otel: {hotel}",
+      warnings: {
+        arrival: "Bu gün enişdən sonra vaxta sığmır — bir yeri başqa günə köçürün.",
+        departure: "Bu gün aeroport vaxtını keçir — bir yeri başqa günə köçürün.",
+      },
       events: {
         arrival: "Eniş — transfer: {from} → {to}",
         arrivalNoAirport: "Şəhərə gəliş",

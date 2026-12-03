@@ -55,7 +55,7 @@ Single control vocabulary everywhere: 8px-radius inputs and buttons, visible foc
 
 ## Itinerary: bases and fixed steps
 
-Plans with hotel bases show a **Base** block above the days: the "H" tile, a mono `BASE` label, hotel name, then nights, dates and the nightly estimate in mono muted text, every price followed by "est.". The airport line and any assumed flight times sit under it. Inside a day, fixed steps (landing, bag drop / check-in, hotel change, check-out, bag pickup, departure) are muted rows aligned to the stop rows (icon in the number column, time in the time column) with transfer distance / time / estimated cost on a second mono line; they are not draggable. The footer shows hotels (est.) and transfers (est.); the budget gauge has a separate violet transfers slice. Old plans keep the single lodging line.
+Plans with hotel bases show a **Base** block above the days: the "H" tile, a mono `BASE` label, hotel name, then nights, dates and the nightly estimate in mono muted text, every price followed by "est.". The airport line and any assumed flight times sit under it. Inside a day, fixed steps (landing, bag drop / check-in, hotel change, check-out, bag pickup, departure) are muted rows aligned to the stop rows (icon in the number column, time in the time column) with transfer distance / time / estimated cost on a second mono line; they are not draggable. After a drag & drop edit that overloads day 1 or the last day, a small alert-tinted note (`border-alert/40`, `bg-alert/5`, alert text, `role="status"`) sits under that day's header; it is screen-only, not printed. The footer shows hotels (est.) and transfers (est.); the budget gauge has a separate violet transfers slice. Old plans keep the single lodging line.
 
 ## Print
 

@@ -92,6 +92,8 @@ export interface ItineraryDay {
   // Only in plans with hotel bases: index into lodging.stays, and the day's fixed steps
   base?: number | null;
   events?: DayEvent[];
+  // Set after a manual edit when day 1 / the last day no longer fits the flight times
+  warning?: "arrival" | "departure";
 }
 
 export interface Stay {

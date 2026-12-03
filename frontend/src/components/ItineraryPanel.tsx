@@ -275,6 +275,15 @@ export default function ItineraryPanel({
               </span>
             )}
           </h3>
+          {d.warning && (
+            <p
+              role="status"
+              className="mb-2 rounded-md border border-alert/40 bg-alert/5 px-2.5 py-1.5 text-xs text-alert"
+            >
+              <span aria-hidden="true">⚠ </span>
+              {t.lodgingUi.warnings[d.warning]}
+            </p>
+          )}
           {(d.events ?? []).some((e) => e.at === "start") && (
             <ul className="mb-2 space-y-1.5">
               {(d.events ?? []).filter((e) => e.at === "start").map((e, k) => (
