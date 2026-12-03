@@ -1,0 +1,122 @@
+"""Geoapify Places: the city's main airport and hotels for the lodging bases.
+
+Two calls at most per city, both cached like the POI lookups (L1 memory + Postgres).
+Without an API key or on any error they return None / [] and planning goes on without them.
+"""
+
+import logging
+
+import httpx
+
+from ..config import settings
+from .cache import MISS, KVCache
+from .poi import GEOAPIFY_URL, MAX_NAME_LEN, _dist_m
+
+logger = logging.getLogger("parleyway.places")
+
+AIRPORT_RADIUS_M = 60_000
+AIRPORT_LIMIT = 30
+HOTEL_RADIUS_M = 7000
+HOTEL_LIMIT = 100
+TIMEOUT_S = 10
+
+_cache = KVCache("places")
+
+
+async def _get(params: dict) -> list[dict] | None:
+    """Features from Geoapify, or None on any error (errors are never cached)."""
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
+            resp = await client.get(GEOAPIFY_URL, params={**params, "apiKey": settings.geoapify_api_key})
+        if resp.status_code != 200:
+            logger.warning("Geoapify places error: HTTP %s", resp.status_code)
+            return None
+        return resp.json().get("features", [])
+    except (httpx.HTTPError, ValueError) as e:
+        logger.warning("Geoapify places error: %s", e)
+        return None
+
+
+def _point(props: dict) -> tuple[str, float, float] | None:
+    name = str(props.get("name") or "").strip()[:MAX_NAME_LEN]
+    if not name or props.get("lat") is None or props.get("lon") is None:
+        return None
+    return name, float(props["lat"]), float(props["lon"])
+
+
+def pick_airport(features: list[dict], center: tuple[float, float]) -> dict | None:
+    """International airports (or ones with an IATA code) first, then the closest one."""
+    best, best_key = None, None
+    for f in features:
+        props = f.get("properties", {})
+        p = _point(props)
+        if p is None:
+            continue
+        name, lat, lon = p
+        dist = _dist_m(center, (lat, lon))
+        if dist > AIRPORT_RADIUS_M:
+            continue
+        raw = (props.get("datasource") or {}).get("raw") or {}
+        major = "airport.international" in (props.get("categories") or []) or bool(raw.get("iata"))
+        key = (0 if major else 1, dist)
+        if best_key is None or key < best_key:
+            best_key = key
+            best = {"name": name, "lat": lat, "lon": lon, "km_to_center": round(dist / 1000, 1)}
+    return best
+
+
+def pick_hotels(features: list[dict]) -> list[dict]:
+    hotels, seen = [], set()
+    for f in features:
+        p = _point(f.get("properties", {}))
+        if p is None or p[0].casefold() in seen:
+            continue
+        seen.add(p[0].casefold())
+        hotels.append({"name": p[0], "lat": p[1], "lon": p[2]})
+    return hotels
+
+
+async def fetch_airport(center: tuple[float, float]) -> dict | None:
+    """The city's main airport within ~60 km, or None (no key, nothing found, error)."""
+    if not settings.geoapify_api_key:
+        return None
+    lat, lon = center
+    key = f"airport:{round(lat, 2)}:{round(lon, 2)}:v1"
+    cached = await _cache.get(key)
+    if cached is not MISS:
+        return cached
+    features = await _get({
+        "categories": "airport",
+        # Geoapify filter/bias order is lon,lat
+        "filter": f"circle:{lon},{lat},{AIRPORT_RADIUS_M}",
+        "bias": f"proximity:{lon},{lat}",
+        "limit": AIRPORT_LIMIT,
+    })
+    if features is None:
+        return None
+    airport = pick_airport(features, center)
+    # "No airport within 60 km" is a real answer and is cached too
+    await _cache.set(key, airport)
+    return airport
+
+
+async def fetch_hotels(center: tuple[float, float]) -> list[dict]:
+    """Named hotels around the city centre ([] without a key or on error)."""
+    if not settings.geoapify_api_key:
+        return []
+    lat, lon = center
+    key = f"hotels:{round(lat, 2)}:{round(lon, 2)}:v1"
+    cached = await _cache.get(key)
+    if cached is not MISS:
+        return cached
+    features = await _get({
+        "categories": "accommodation.hotel",
+        "filter": f"circle:{lon},{lat},{HOTEL_RADIUS_M}",
+        "bias": f"proximity:{lon},{lat}",
+        "limit": HOTEL_LIMIT,
+    })
+    hotels = pick_hotels(features or [])
+    # An empty answer is not cached: it is more likely an outage than a city without hotels
+    if hotels:
+        await _cache.set(key, hotels)
+    return hotels
