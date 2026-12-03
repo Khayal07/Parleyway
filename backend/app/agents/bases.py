@@ -415,6 +415,19 @@ def simulate_day(
     return tl
 
 
+def window_warning(ctx: Context | None, day_no: int, tl: Timeline) -> str | None:
+    """'departure' when the last day runs past the time to leave for the airport, 'arrival' when
+    day 1 no longer fits after landing; None otherwise. Used after manual edits, which are
+    never blocked."""
+    if ctx is None or tl.fits:
+        return None
+    if day_no == ctx.num_days and ctx.departure is not None:
+        return "departure"
+    if day_no == 1 and ctx.arrival is not None:
+        return "arrival"
+    return None
+
+
 # --- Arrival / departure day fitting --------------------------------------------------------
 
 def _dist(a, b) -> float:

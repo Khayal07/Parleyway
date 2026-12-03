@@ -13,11 +13,11 @@ AIRPORT = {"name": "Fiumicino", "lat": 41.80, "lon": 12.25, "km_to_center": 22.6
 HOTELS = [{"name": "Hotel Centro", "lat": 41.9005, "lon": 12.4905}]
 
 
-async def make_v2_trip(session, user_id):
+async def make_v2_trip(session, user_id, arrival="13:00"):
     trip = Trip(
         city="Rome", start_date=date(2026, 7, 20), end_date=date(2026, 7, 22),
         budget=2000.0, currency="USD", travelers=2, interests=[], language="en",
-        status="done", user_id=user_id, arrival_time="13:00", departure_time="19:00",
+        status="done", user_id=user_id, arrival_time=arrival, departure_time="19:00",
     )
     session.add(trip)
     await session.commit()
@@ -84,3 +84,41 @@ async def test_old_trip_without_times_still_reads(client, session):
     resp = await client.get(f"/api/trips/{trip.id}", headers=headers)
     assert resp.status_code == 200
     assert resp.json()["arrival_time"] is None and resp.json()["departure_time"] is None
+
+
+async def test_overloaded_last_day_is_saved_with_a_departure_warning(client, session):
+    headers = await register_user(client)
+    trip, _, _ = await make_v2_trip(session, await owner_id(client, headers))
+    body = {"days": [
+        {"day": 1, "items": []},
+        {"day": 2, "items": []},
+        {"day": 3, "items": ["Spanish Steps", "Trevi", "Colosseum", "Pantheon"]},
+    ]}
+    resp = await client.patch(f"/api/trips/{trip.id}/itinerary", json=body, headers=headers)
+    assert resp.status_code == 200  # not blocked
+    d1, d2, d3 = resp.json()["days"]
+    assert d3["warning"] == "departure"
+    assert len(d3["items"]) == 4
+    assert "warning" not in d1 and "warning" not in d2
+
+
+async def test_late_arrival_day_with_a_stop_gets_an_arrival_warning(client, session):
+    headers = await register_user(client)
+    trip, _, _ = await make_v2_trip(session, await owner_id(client, headers), arrival="19:30")
+    body = {"days": [
+        {"day": 1, "items": ["Pantheon"]},
+        {"day": 2, "items": ["Colosseum", "Trevi"]},
+        {"day": 3, "items": ["Spanish Steps"]},
+    ]}
+    resp = await client.patch(f"/api/trips/{trip.id}/itinerary", json=body, headers=headers)
+    assert resp.status_code == 200
+    days = resp.json()["days"]
+    assert days[0]["warning"] == "arrival"
+    assert "warning" not in days[1] and "warning" not in days[2]
+
+
+async def test_a_plan_that_fits_has_no_warnings(client, session):
+    headers = await register_user(client)
+    trip, _, _ = await make_v2_trip(session, await owner_id(client, headers))
+    detail = (await client.get(f"/api/trips/{trip.id}", headers=headers)).json()
+    assert all("warning" not in d for d in detail["itinerary"]["days"])

@@ -31,6 +31,10 @@ def build_schedule(
         if ctx is not None:
             day["base"] = tl.base
             day["events"] = tl.events
+            # Drag & drop can overload day 1 or the last day: flag it, never block it
+            warning = bases.window_warning(ctx, d["day"], tl)
+            if warning:
+                day["warning"] = warning
         result_days.append(day)
         current_date += timedelta(days=1)
 

@@ -190,3 +190,15 @@ def _ends(ctx, tr):
     if tr["kind"] == "departure":
         return hotel(ctx.stays[-1]), airport
     return hotel(ctx.stays[0]), hotel(ctx.stays[1])
+
+
+def test_window_warning_only_for_arrival_and_departure_days():
+    ctx = ctx_for(3, arrival="19:00", departure="20:00")
+    late = bases.simulate_day(ctx, 1, [near("A")])
+    assert bases.window_warning(ctx, 1, late) == "arrival"
+    packed = [near(f"S{k}", k, minutes=240) for k in range(3)]
+    assert bases.window_warning(ctx, 3, bases.simulate_day(ctx, 3, packed)) == "departure"
+    # A long middle day is the Logistics agent's business, not a flight-time warning
+    assert bases.window_warning(ctx, 2, bases.simulate_day(ctx, 2, packed)) is None
+    assert bases.window_warning(ctx, 3, bases.simulate_day(ctx, 3, [])) is None
+    assert bases.window_warning(None, 1, bases.simulate_day(None, 1, packed)) is None
