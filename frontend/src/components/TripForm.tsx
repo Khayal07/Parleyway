@@ -30,6 +30,8 @@ export default function TripForm({ onSubmit, busy }: Props) {
   const [mustVisitText, setMustVisitText] = useState("");
   const [avoidText, setAvoidText] = useState("");
   const [pace, setPace] = useState<(typeof PACES)[number]>("normal");
+  const [arrivalTime, setArrivalTime] = useState("");
+  const [departureTime, setDepartureTime] = useState("");
   const [error, setError] = useState("");
 
   const toggleInterest = (i: string) =>
@@ -56,6 +58,8 @@ export default function TripForm({ onSubmit, busy }: Props) {
       must_visit: mustVisit,
       avoid,
       pace,
+      arrival_time: arrivalTime || null,
+      departure_time: departureTime || null,
     });
   };
 
@@ -88,6 +92,17 @@ export default function TripForm({ onSubmit, busy }: Props) {
           <input id="end" type="date" className={field} required
             value={endDate} onChange={(e) => setEndDate(e.target.value)} />
         </div>
+        <div>
+          <label className={label} htmlFor="arrival">{t.arrivalTime}</label>
+          <input id="arrival" type="time" className={field} aria-describedby="flight-hint"
+            value={arrivalTime} onChange={(e) => setArrivalTime(e.target.value)} />
+        </div>
+        <div>
+          <label className={label} htmlFor="departure">{t.departureTime}</label>
+          <input id="departure" type="time" className={field} aria-describedby="flight-hint"
+            value={departureTime} onChange={(e) => setDepartureTime(e.target.value)} />
+        </div>
+        <p id="flight-hint" className="-mt-2 text-xs text-muted sm:col-span-2">{t.flightTimesHint}</p>
         <div>
           <label className={label} htmlFor="budget">{t.budget}</label>
           <div className="flex gap-2">

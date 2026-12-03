@@ -10,6 +10,9 @@ export interface TripInput {
   avoid: string[];
   pace: string;
   language: string;
+  // Local flight times "HH:MM"; null = not given
+  arrival_time?: string | null;
+  departure_time?: string | null;
 }
 
 export interface Trip extends TripInput {
