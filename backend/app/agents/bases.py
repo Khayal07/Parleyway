@@ -35,6 +35,9 @@ ARRIVAL_RADIUS_KM = 3.0
 EDGE_DAY_MAX_ITEMS = 2
 MAX_ITEMS_PER_DAY = 4
 PEOPLE_PER_TAXI = 4
+# Airport and hotel-change transfers go by car, not at the in-city 25 km/h pace
+DRIVE_KMH = 45
+DRIVE_OVERHEAD_MIN = 15
 TAXI_FLAG_KM = 2          # flag fall, expressed as extra kilometres
 
 
@@ -185,13 +188,19 @@ def build_stays(
     return stays
 
 
+def drive_minutes(km: float) -> int:
+    """Car ride: 15 min to get going (loading bags, traffic) + the distance at 45 km/h."""
+    return round(DRIVE_OVERHEAD_MIN + km / DRIVE_KMH * 60)
+
+
 def transfer(
     a: tuple[float, float], b: tuple[float, float], per_km: float | None, travelers: int
 ) -> dict:
-    km = round(haversine_km(a, b), 1)
+    raw_km = haversine_km(a, b)
+    km = round(raw_km, 1)
     cars = ceil(travelers / PEOPLE_PER_TAXI)
     cost = round(per_km * (km + TAXI_FLAG_KM) * cars, 2) if per_km else None
-    return {"km": km, "minutes": travel_minutes(a, b), "cost_est": cost}
+    return {"km": km, "minutes": drive_minutes(raw_km), "cost_est": cost}
 
 
 def _pt(obj: dict | None) -> tuple[float, float] | None:

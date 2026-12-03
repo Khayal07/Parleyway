@@ -37,6 +37,8 @@ All of this is deterministic code: no extra LLM calls, and at most two extra Geo
   Then at most 2 light stops within 3 km of the hotel; landing at 18:00 or later means no sightseeing.
 - **Last day.** Check-out (bags stay at the hotel), at most 2 stops close to the hotel, back for the bags,
   then the transfer so you are at the airport **2.5 h** before the flight.
+- Airport and hotel-change transfers are timed as car rides: 15 min + the distance at 45 km/h
+  (27 km ≈ 51 min). Moving between stops in the city keeps the walk / 25 km/h rule.
 - Stops that do not fit day 1 or the last day move to a middle day of the same base (or are left out,
   with a note in the stream). Hotel prices and taxi fares are LLM estimates and are labelled **est.**
 - Plans made before this feature keep their old single hotel estimate and 09:30 days.

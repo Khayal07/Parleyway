@@ -158,3 +158,35 @@ def test_old_itineraries_have_no_context():
     assert bases.context({"nightly": 80, "nights": 2, "rooms": 1, "total": 160}, 3) is None
     tl = bases.simulate_day(None, 1, [near("A")])
     assert tl.events == [] and tl.starts == [bases.DAY_START_MIN]
+
+
+def test_transfers_are_timed_as_car_rides():
+    # 15 min + km at 45 km/h, not the in-city 25 km/h rule
+    assert bases.drive_minutes(27) == 51
+    assert bases.drive_minutes(49) == 80
+    assert bases.drive_minutes(0) == 15
+
+
+def test_airport_and_hotel_change_transfers_use_the_car_rule():
+    from .bases_helpers import CENTER, FAR, HOTEL, HOTEL_FAR
+
+    two = [
+        {"lat": CENTER[0], "lon": CENTER[1], "from_day": 1, "to_day": 3},
+        {"lat": FAR[0], "lon": FAR[1], "from_day": 4, "to_day": 6},
+    ]
+    ctx = ctx_for(6, hotels=(HOTEL, HOTEL_FAR), base_list=two)
+    for tr in ctx.transfers:
+        expected = bases.drive_minutes(bases.haversine_km(*_ends(ctx, tr)))
+        assert tr["minutes"] == expected
+        # A car ride beats the in-city pace (walk / 25 km/h + 15 min) over these distances
+        assert tr["minutes"] < bases.travel_minutes(*_ends(ctx, tr))
+
+
+def _ends(ctx, tr):
+    hotel = lambda s: (s["lat"], s["lon"])  # noqa: E731
+    airport = (AIRPORT["lat"], AIRPORT["lon"])
+    if tr["kind"] == "arrival":
+        return airport, hotel(ctx.stays[0])
+    if tr["kind"] == "departure":
+        return hotel(ctx.stays[-1]), airport
+    return hotel(ctx.stays[0]), hotel(ctx.stays[1])
