@@ -47,15 +47,19 @@ Solid panels: `bg-surface` + 1px `line` border + small shadow (`0 1px 2px oklch(
 
 ## Map
 
-OpenStreetMap standard tiles, slightly desaturated in CSS (`.map-tiles`) so route colours lead. Markers are `L.divIcon` HTML (react-leaflet v5 renders children only in popups): ochre pin with white numeral, selected-day pins full-strength, other days faded. Route polyline in accent ink-blue. Leaflet chrome (popups, zoom bar, attribution) overridden to the light palette in `index.css`.
+OpenStreetMap standard tiles, slightly desaturated in CSS (`.map-tiles`) so route colours lead. Markers are `L.divIcon` HTML (react-leaflet v5 renders children only in popups): ochre pin with white numeral, selected-day pins full-strength, other days faded. Route polyline in accent ink-blue. Hotel bases are square accent (ink-blue) tiles with a white mono "H" ("H1"/"H2" when there are two), faded grey outside their nights; the airport is a round ink badge with ✈. Each day's line runs hotel → stops → hotel; airport and hotel-change transfers are thin dashed ink lines (`4 6`). The airport joins the camera fit only when its own day (first / last) is selected, so the city stays in view. Leaflet chrome (popups, zoom bar, attribution) overridden to the light palette in `index.css`.
 
 ## Components
 
 Single control vocabulary everywhere: 8px-radius inputs and buttons, visible focus ring (`2px` accent outline, offset 2), complete hover/focus/active/disabled states. Primary action = ochre filled with white text; secondary = white with `line` border; destructive/objection = alert. Status pills: agent color dot + mono label. Empty states explain the interface; loading uses skeletons or the stream itself, not spinners over content.
 
+## Itinerary: bases and fixed steps
+
+Plans with hotel bases show a **Base** block above the days: the "H" tile, a mono `BASE` label, hotel name, then nights, dates and the nightly estimate in mono muted text, every price followed by "est.". The airport line and any assumed flight times sit under it. Inside a day, fixed steps (landing, bag drop / check-in, hotel change, check-out, bag pickup, departure) are muted rows aligned to the stop rows (icon in the number column, time in the time column) with transfer distance / time / estimated cost on a second mono line; they are not draggable. The footer shows hotels (est.) and transfers (est.); the budget gauge has a separate violet transfers slice. Old plans keep the single lodging line.
+
 ## Print
 
-`@media print` keeps the screen tree hidden (`.app-screen`) and shows `PrintableItinerary` (`.print-only`) in plain black-on-white with attribution footer. Unchanged by theme work.
+`@media print` keeps the screen tree hidden (`.app-screen`) and shows `PrintableItinerary` (`.print-only`) in plain black-on-white with attribution footer. Base lines go under the title; fixed steps are grey rows in each day's table. Unchanged by theme work.
 
 ## Landing
 

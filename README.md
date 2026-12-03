@@ -8,13 +8,38 @@ A multi-agent AI system that builds an optimal travel itinerary from your budget
 
 ## How it works
 
-1. **Interest Agent** proposes real places/activities matching your interests (LLM)
-2. **Budget Agent** calculates the total cost; objects to items that break the budget
-3. **Logistics Agent** checks that each day fits a realistic schedule, using OpenStreetMap coordinates
-4. When there is an objection, the Interest Agent proposes alternatives (max 2 negotiation rounds)
-5. **Planner Agent** turns the approved plan into a timed daily schedule
+1. **Interest Agent** proposes real places/activities matching your interests (LLM), plus a nightly hotel price and a taxi fare per km for the city (same call)
+2. Code picks the **hotel base(s)** and the airport, and keeps the arrival and departure days light (see below)
+3. **Budget Agent** calculates the total cost (stops + every hotel stay + transfers); objects to items that break the budget
+4. **Logistics Agent** checks that each day (hotel → stops → hotel) fits that day's time window, using OpenStreetMap coordinates
+5. When there is an objection, the Interest Agent proposes alternatives (max 2 negotiation rounds)
+6. **Planner Agent** turns the approved plan into a timed daily schedule
 
 Cost and distance checks run in code — the LLM is only called for generating proposals and short "talk" messages (token cost is kept to a minimum).
+
+## Hotels, arrival and departure
+
+All of this is deterministic code: no extra LLM calls, and at most two extra Geoapify calls per city
+(airport + hotels), cached like the POI lookups.
+
+- **Flight times.** The trip form has optional *flight lands* / *flight leaves* times (local, `HH:MM`).
+  If they are empty a multi-day trip assumes **10:00** and **20:00**, and the agents' stream says so.
+  A one-day trip without times is a plain city day. The real (or assumed) times also go into the
+  Interest prompt, e.g. "Day 1: arrival at 10:00, light day; Day 5: at the airport by 17:30".
+- **Airport.** The main airport within 60 km of the city (Geoapify `airport`, international / IATA first).
+  None found → no airport transfers.
+- **Hotel bases.** By default **one** hotel: the named `accommodation.hotel` closest to the centroid of all stops.
+  A **second** base is used only when the stops form two clusters more than **10 km** apart *and* each
+  stay gets at least **2 nights** (so only on trips of 5+ days); never more than two. Days are then
+  grouped per base (the base nearer the airport last) and the move happens on the morning of the first
+  day of the second base (check-out, transfer, bag drop / check-in). Every day starts and ends at its hotel.
+- **Day 1.** Landing + 45 min + transfer + 30 min at the hotel ("bag drop" before 14:00, "check-in" after).
+  Then at most 2 light stops within 3 km of the hotel; landing at 18:00 or later means no sightseeing.
+- **Last day.** Check-out (bags stay at the hotel), at most 2 stops close to the hotel, back for the bags,
+  then the transfer so you are at the airport **2.5 h** before the flight.
+- Stops that do not fit day 1 or the last day move to a middle day of the same base (or are left out,
+  with a note in the stream). Hotel prices and taxi fares are LLM estimates and are labelled **est.**
+- Plans made before this feature keep their old single hotel estimate and 09:30 days.
 
 ## Stack
 
@@ -102,7 +127,7 @@ Vercel functions share no memory and may stop once a response is sent, so the ru
 | `PRIMARY_PROVIDER` | `openai` (default) or `openrouter` |
 | `OPENAI_MODEL` | Default: `gpt-4o-mini` |
 | `OPENROUTER_MODEL` | Default: `openrouter/free` |
-| `GEOAPIFY_API_KEY` | Optional. Real POI candidates from [Geoapify Places](https://www.geoapify.com/) (free tier: 3,000 credits/day). If empty, the system falls back to LLM knowledge + Nominatim geocoding. |
+| `GEOAPIFY_API_KEY` | Optional. Real POI candidates, the airport and hotels from [Geoapify Places](https://www.geoapify.com/) (free tier: 3,000 credits/day). If empty, the system falls back to LLM knowledge + Nominatim geocoding, an unnamed hotel spot at the stops' centroid and no airport transfers. |
 | `JWT_SECRET` | Secret for signing auth tokens. **Override the default with a long random string.** |
 | `CORS_ORIGINS` | Allowed frontend origins, comma-separated |
 | `TRIPS_PER_USER_PER_DAY` / `TRIPS_PER_DAY_TOTAL` / `SIGNUPS_PER_IP_PER_DAY` | Cost guards, defaults 5 / 40 / 5 |
@@ -128,7 +153,8 @@ Try it at [parleyway.vercel.app](https://parleyway.vercel.app) (sign-up takes an
 Once the negotiation finishes, the map turns into a small mission-control HUD. Everything below is deterministic and runs client-side — **no extra LLM calls**:
 
 - **Day filter** — colour-coded chips focus a single day or show all.
-- **Budget allocation gauge** — a radial breakdown of lodging / food / fun vs. reserve; turns red when over budget.
+- **Hotels and airport** — a square "H" marker per hotel base (H1/H2 with two), an ✈ airport marker, and dashed transfer lines; each day's route runs hotel → stops → hotel. The airport only comes into view when day 1 or the last day is selected.
+- **Budget allocation gauge** — a radial breakdown of lodging / transfers / food / fun vs. reserve; turns red when over budget.
 - **Mission timeline** — drag the scrubber to fly the camera along the route stop by stop.
 - **Live route animation** — press **Play route** and a marker travels the selected day's path while the trail draws behind it.
 - **Budget simulator** — a "what-if" slider. As you tighten the budget, the plan live-drops its most expensive non-essential stops (food and lodging are kept, and every day keeps at least one stop). **Apply** persists the trimmed plan via the validated itinerary endpoint; **A/B** opens a side-by-side comparison of the current vs. simulated plan (cost delta + removed places).
@@ -152,9 +178,9 @@ The budget simulator and A/B comparison never invent new places — they only tr
 
 ```
 backend/app/
-├── agents/          # interest, budget, logistics, planner
+├── agents/          # interest, budget, logistics, planner; bases (hotels, arrival/departure days)
 ├── llm/             # call_llm() + fallback, prompts and message templates
-├── services/        # geocoding, POI, weather, rates (cache + rate limit)
+├── services/        # geocoding, POI, places (airport, hotels), weather, rates (cache + rate limit)
 ├── routers/         # trips API + SSE, auth, rates
 ├── orchestrator.py  # negotiation loop
 ├── ratelimit.py     # database-backed rate limits + daily trip caps
@@ -166,7 +192,7 @@ frontend/src/
 │   ├── warroom/     # live agent negotiation panels
 │   ├── MapView.tsx  # Leaflet map + route animation (RoutePlayer)
 │   └── MapCanvas.tsx# map + HUD orchestration
-├── lib/             # budget.ts (allocation), optimize.ts (budget simulator)
+├── lib/             # budget.ts (allocation), optimize.ts (budget simulator), lodging.ts (hotel bases)
 ├── i18n.ts          # EN/AZ translations
 └── api.ts           # fetch + EventSource (VITE_API_URL for a separate API origin)
 ```
