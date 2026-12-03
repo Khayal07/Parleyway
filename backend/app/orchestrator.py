@@ -10,14 +10,16 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .agents import budget, interest, logistics, planner
+from .agents import bases, budget, interest, logistics, planner
 from .agents.logistics import haversine_km
 from .config import settings
 from .db import get_sessionmaker
+from .llm import prompts
 from .llm.client import LLMResult
 from .llm.prompts import msg
 from .models import AgentMessage, Itinerary, Trip
 from .services.geocode import geocode, geocode_near
+from .services.places import fetch_airport, fetch_hotels
 from .services.poi import fetch_pois
 from .services.weather import get_daily
 
@@ -108,6 +110,44 @@ async def _geocode_days(days: list[dict], city: str, center: tuple[float, float]
                 item["lat"], item["lon"] = coords
 
 
+async def _emit_lodging(session: AsyncSession, trip_id: uuid.UUID, lang: str, lodging: dict) -> None:
+    """System note: where the travellers sleep and which airport the transfers use."""
+    parts = [
+        msg(
+            lang, "base_part", hotel=s["name"] or msg(lang, "hotel_unknown"),
+            nights=s["nights"], check_in=s["check_in"], check_out=s["check_out"],
+        )
+        for s in lodging["stays"]
+    ]
+    text = msg(lang, "bases", parts="; ".join(parts)) if parts else ""
+    airport = lodging.get("airport")
+    if airport:
+        note = msg(lang, "airport_found", name=airport["name"], km=airport["km_to_center"])
+    elif lodging.get("center"):
+        note = msg(lang, "airport_none")
+    else:
+        note = ""
+    text = " ".join(p for p in (text, note) if p)
+    if text:
+        await emit(
+            session, trip_id, "system", 0, "info", text,
+            {"stays": lodging["stays"], "airport": airport},
+        )
+
+
+async def _fit(
+    session: AsyncSession, trip_id: uuid.UUID, round_no: int, lang: str, days: list[dict], ctx
+) -> list[dict]:
+    """Keeps arrival/departure days light; tells the user what moved or was left out."""
+    days, moved, dropped = bases.fit_days(days, ctx)
+    if moved:
+        items = ", ".join(msg(lang, "moved_part", name=m["name"], day=m["to_day"]) for m in moved)
+        await emit(session, trip_id, "system", round_no, "info", msg(lang, "moved", items=items))
+    if dropped:
+        await emit(session, trip_id, "system", round_no, "info", msg(lang, "dropped", items=", ".join(dropped)))
+    return days
+
+
 async def run_trip_planning(trip_id: uuid.UUID, sessionmaker=None) -> None:
     maker = sessionmaker or get_sessionmaker()
     async with maker() as session:
@@ -145,8 +185,15 @@ async def _run(session: AsyncSession, trip: Trip) -> None:
         {"lat": city_coords[0], "lon": city_coords[1]} if city_coords else None,
     )
 
-    # Real POI namizədləri (Geoapify) — açar yoxdursa/xəta olsa boş qalır, köhnə yol işləyir
-    pois = await fetch_pois(city_coords, list(trip.interests or [])) if city_coords else {}
+    # Real POI namizədləri, aeroport və otellər (Geoapify) paralel — açar yoxdursa/xəta olsa boş qalır
+    if city_coords:
+        pois, airport, hotels = await asyncio.gather(
+            fetch_pois(city_coords, list(trip.interests or [])),
+            fetch_airport(city_coords),
+            fetch_hotels(city_coords),
+        )
+    else:
+        pois, airport, hotels = {}, None, []
     if pois:
         n = sum(len(v) for v in pois.values())
         await emit(session, trip_id, "system", 0, "info", msg(lang, "poi_found", n=n, city=trip.city))
@@ -168,15 +215,32 @@ async def _run(session: AsyncSession, trip: Trip) -> None:
         if rainy else ""
     )
 
-    # Raund 0: Interest Agent ilkin təklif (otel təxmini eyni çağırışdan gəlir — əlavə LLM xərci yoxdur)
-    say, days, hotel_nightly, llm = await interest.propose(trip, num_days, pois, weather_text=weather_hint)
-    lodging = budget.lodging_block(trip, hotel_nightly) if hotel_nightly else None
+    # Uçuş saatları: verilməyibsə default qəbul edilir və bu açıq yazılır
+    times = bases.resolve_times(trip.arrival_time, trip.departure_time, num_days)
+    for side in ("arrival", "departure"):
+        if times["assumed"][side]:
+            await emit(session, trip_id, "system", 0, "info", msg(lang, f"assumed_{side}", time=times[side]))
+
+    # Raund 0: Interest Agent ilkin təklif (otel və taksi təxmini eyni çağırışdan — əlavə LLM xərci yoxdur)
+    say, days, hotel_nightly, taxi_per_km, llm = await interest.propose(
+        trip, num_days, pois, weather_text=weather_hint,
+        arrival_text=prompts.arrival_block(num_days, times["arrival"], times["departure"]),
+    )
     await note_fallback(session, trip_id, "interest", 0, llm, lang)
     await emit(session, trip_id, "interest", 0, "proposal", say, {"days": days})
 
     await emit(session, trip_id, "system", 0, "info", msg(lang, "geocoding"))
     _apply_poi_coords(days, pois)
     await _geocode_days(days, trip.city, city_coords)
+
+    # Otel bazaları bir dəfə seçilir (kod, LLM yox); günlər bazalara görə sıralanır
+    days, base_list = bases.plan_bases(days, num_days, city_coords, airport)
+    lodging = budget.build_lodging(
+        trip, num_days, hotel_nightly, taxi_per_km, base_list, hotels, airport, city_coords, times
+    )
+    ctx = bases.context(lodging, num_days)
+    await _emit_lodging(session, trip_id, lang, lodging)
+    days = await _fit(session, trip_id, 0, lang, days, ctx)
 
     # Negotiation dövrəsi: MAX_ROUNDS danışıq + 1 yekun yoxlama raundu
     for round_no in range(1, MAX_ROUNDS + 2):
@@ -188,7 +252,7 @@ async def _run(session: AsyncSession, trip: Trip) -> None:
             await note_fallback(session, trip_id, "budget", round_no, b_llm, lang)
             await emit(session, trip_id, "budget", round_no, "objection", obj_msg, {"objections": budget_objs, "total": total})
 
-        logistics_ok, stats, logistics_objs = logistics.check(days, lang)
+        logistics_ok, stats, logistics_objs = logistics.check(days, lang, ctx)
         if logistics_ok:
             await emit(session, trip_id, "logistics", round_no, "approval", logistics.approval_message(stats, lang))
         else:
@@ -213,6 +277,7 @@ async def _run(session: AsyncSession, trip: Trip) -> None:
         await emit(session, trip_id, "interest", round_no, "revision", say, {"days": days})
         _apply_poi_coords(days, pois)
         await _geocode_days(days, trip.city, city_coords)
+        days = await _fit(session, trip_id, round_no, lang, days, ctx)
 
     # Planner: yekun cədvəl
     schedule, total_cost = planner.build_schedule(trip, days, weather=weather, lodging=lodging)

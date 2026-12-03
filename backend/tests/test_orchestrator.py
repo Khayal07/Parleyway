@@ -47,6 +47,12 @@ def patched(monkeypatch):
     async def fake_fetch_pois(center, interests):
         return {}
 
+    async def fake_fetch_airport(center):
+        return None
+
+    async def fake_fetch_hotels(center):
+        return []
+
     async def fake_get_daily(lat, lon, start, end):
         return [{"code": 61, "t_max": 24, "t_min": 15, "precip": 70}, None]
 
@@ -62,11 +68,20 @@ def patched(monkeypatch):
     monkeypatch.setattr(orch, "geocode", fake_geocode)
     monkeypatch.setattr(orch, "geocode_near", fake_geocode_near)
     monkeypatch.setattr(orch, "fetch_pois", fake_fetch_pois)
+    monkeypatch.setattr(orch, "fetch_airport", fake_fetch_airport)
+    monkeypatch.setattr(orch, "fetch_hotels", fake_fetch_hotels)
     monkeypatch.setattr(orch, "get_daily", fake_get_daily)
     monkeypatch.setattr(orch.planner, "summary_message", fake_summary)
     monkeypatch.setattr(orch.budget, "objection_message", fake_budget_obj)
     monkeypatch.setattr(orch.logistics, "objection_message", fake_logistics_obj)
     return monkeypatch
+
+
+async def contents(session, trip_id):
+    result = await session.execute(
+        select(AgentMessage).where(AgentMessage.trip_id == trip_id).order_by(AgentMessage.id)
+    )
+    return [m.content for m in result.scalars().all()]
 
 
 async def roles(session, trip_id):
@@ -79,9 +94,10 @@ async def roles(session, trip_id):
 async def test_happy_path(session, patched):
     captured = {}
 
-    async def fake_propose(trip, num_days, pois=None, weather_text=""):
+    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text=""):
         captured["weather_text"] = weather_text
-        return "my proposal", cheap_days(), 80.0, None
+        captured["arrival_text"] = arrival_text
+        return "my proposal", cheap_days(), 80.0, None, None
 
     patched.setattr(orch.interest, "propose", fake_propose)
 
@@ -100,8 +116,22 @@ async def test_happy_path(session, patched):
     itin = (await session.execute(select(Itinerary).where(Itinerary.trip_id == trip.id))).scalar_one()
     # aktivliklər 35 + otel (1 gecə × 1 otaq × 80) = 115
     assert itin.total_cost == 115.0
-    assert itin.lodging == {"nightly": 80.0, "nights": 1, "rooms": 1, "total": 80.0}
+    (stay,) = itin.lodging["stays"]
+    assert (stay["nights"], stay["nightly_est"], stay["total"]) == (1, 80.0, 80.0)
+    assert stay["name"] is None  # no hotels found: an unnamed spot at the stops' centroid
+    assert itin.lodging["total"] == 80.0 and itin.lodging["transfers"] == []
     assert trip.status == "done"
+
+    # Flight times were not given: the defaults are used, said out loud and given to the LLM
+    texts = await contents(session, trip.id)
+    assert any("Arrival time not given — assuming 10:00" in t for t in texts)
+    assert any("Departure time not given — assuming 20:00" in t for t in texts)
+    assert "arrival at 10:00" in captured["arrival_text"]
+    assert "at the airport by 17:30" in captured["arrival_text"]
+    # Every day starts and ends at the hotel and carries its events
+    assert [d["base"] for d in itin.days] == [0, 0]
+    assert [e["kind"] for e in itin.days[0]["events"]] == ["arrival", "bag_drop"]
+    assert [e["kind"] for e in itin.days[1]["events"]] == ["check_out", "bag_pickup", "departure"]
 
     # hava: gün 1 proqnozla saxlanılır, gün 2 None; precip 70 → yağış hint-i prompt-a gedir
     assert itin.days[0]["weather"] == {"code": 61, "t_max": 24, "t_min": 15, "precip": 70}
@@ -113,8 +143,8 @@ async def test_over_budget_triggers_revision(session, patched):
     expensive = [{"day": 1, "items": [make_item(name="Expensive", est_cost=500, lat=41.90, lon=12.49)]},
                  {"day": 2, "items": [make_item(name="Trevi", est_cost=5, lat=41.901, lon=12.483)]}]
 
-    async def fake_propose(trip, num_days, pois=None, weather_text=""):
-        return "proposal", expensive, None, None
+    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text=""):
+        return "proposal", expensive, None, None, None
 
     async def fake_revise(trip, days, objections, pois=None):
         return "revised", cheap_days(), None
@@ -165,3 +195,50 @@ async def test_apply_poi_coords_attaches_wiki():
     orch._apply_poi_coords(days, pois)
     assert days[0]["items"][0]["wiki"] == "it:Fontana di Trevi"
     assert "wiki" not in days[0]["items"][1]
+
+
+AIRPORT = {"name": "Fiumicino", "lat": 41.80, "lon": 12.25, "km_to_center": 22.6}
+HOTELS = [{"name": "Hotel Centro", "lat": 41.9, "lon": 12.485}, {"name": "Hotel Lontano", "lat": 41.99, "lon": 12.7}]
+
+
+async def test_hotels_airport_and_late_arrival(session, patched):
+    async def fake_airport(center):
+        return AIRPORT
+
+    async def fake_hotels(center):
+        return HOTELS
+
+    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text=""):
+        days = cheap_days() + [{"day": 3, "items": []}]
+        return "my proposal", days, 100.0, 2.0, None
+
+    patched.setattr(orch, "fetch_airport", fake_airport)
+    patched.setattr(orch, "fetch_hotels", fake_hotels)
+    patched.setattr(orch.interest, "propose", fake_propose)
+
+    trip = make_trip(budget=5000.0)
+    trip.end_date = date(2026, 7, 22)
+    trip.arrival_time, trip.departure_time = "19:30", "21:00"
+    session.add(trip)
+    await session.commit()
+    await orch._run(session, trip)
+
+    itin = (await session.execute(select(Itinerary).where(Itinerary.trip_id == trip.id))).scalar_one()
+    lodging = itin.lodging
+    assert [s["name"] for s in lodging["stays"]] == ["Hotel Centro"]
+    assert lodging["stays"][0]["nights"] == 2
+    assert lodging["airport"]["name"] == "Fiumicino"
+    assert [t["kind"] for t in lodging["transfers"]] == ["arrival", "departure"]
+    assert lodging["assumed"] == {"arrival": False, "departure": False}
+    # Late arrival: day 1 has no sightseeing, its stops moved to day 2
+    assert itin.days[0]["items"] == []
+    assert [e["kind"] for e in itin.days[0]["events"]] == ["arrival", "check_in"]
+    assert {"Colosseum", "Pantheon", "Trevi"} <= {i["name"] for i in itin.days[1]["items"]}
+    assert itin.days[2]["events"][-1]["airport_by"] == "18:30"
+    # Total = activities + hotel nights + estimated transfers
+    assert float(itin.total_cost) == round(35 + 200 + lodging["transfers_total"], 2)
+
+    texts = await contents(session, trip.id)
+    assert any("Hotel Centro" in t and "Fiumicino" in t for t in texts)
+    assert any(t.startswith("Moved to fit arrival/departure") for t in texts)
+    assert not any("not given" in t for t in texts)

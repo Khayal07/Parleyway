@@ -46,15 +46,50 @@ def avoid_block(avoid: list[str]) -> str:
     return f"NEVER suggest these places (user excluded them): {'; '.join(avoid)}.\n"
 
 
+def _hhmm_minus(hhmm: str, minutes: int) -> str:
+    h, m = hhmm.split(":")
+    t = max(0, int(h) * 60 + int(m) - minutes)
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
+AIRPORT_BEFORE_MIN = 150
+LATE_ARRIVAL = "18:00"
+EARLY_AIRPORT = "12:00"
+
+
+def arrival_block(num_days: int, arrival: str | None, departure: str | None) -> str:
+    """The trip's real (or assumed) flight times, so day 1 and the last day stay light."""
+    if arrival is None and departure is None:
+        return ""
+    parts = []
+    if arrival is not None:
+        if arrival >= LATE_ARRIVAL:
+            parts.append(f"Day 1: arrival at {arrival}, no activities (empty items list)")
+        elif num_days > 1:
+            parts.append(f"Day 1: arrival at {arrival}, light day (max 2 activities close together)")
+        else:
+            parts.append(f"Day 1: arrival at {arrival}")
+    if departure is not None:
+        airport_by = _hhmm_minus(departure, AIRPORT_BEFORE_MIN)
+        if airport_by <= EARLY_AIRPORT:
+            parts.append(f"Day {num_days}: at the airport by {airport_by}, no activities (empty items list)")
+        elif num_days > 1:
+            parts.append(f"Day {num_days}: at the airport by {airport_by} (max 2 activities)")
+        else:
+            parts.append(f"Day {num_days}: at the airport by {airport_by}")
+    return "; ".join(parts) + ".\n"
+
+
 def interest_propose(
     city: str, num_days: int, interests: list[str], travelers: int, currency: str, lang: str,
     pois_text: str = "", weather_text: str = "",
     must_visit: list[str] | None = None, avoid: list[str] | None = None, pace: str = "normal",
+    arrival_text: str = "",
 ) -> str:
     ints = ", ".join(interests) if interests else "general"
     return (
         f"City: {city}. Days: {num_days}. Interests: {ints}. Travelers: {travelers}.\n"
-        + pois_text + weather_text
+        + pois_text + weather_text + arrival_text
         + must_visit_block(must_visit or []) + avoid_block(avoid or [])
         + PACE_LINES.get(pace, PACE_LINES["normal"]) +
         '"name" must be ONLY the official original name of the place (local language/English, findable on '
@@ -64,7 +99,8 @@ def interest_propose(
         'JSON: {"say": "...", "days": [{"day": 1, "items": '
         '[{"name": "...", "category": "history|nature|food|nightlife|art|shopping|other", '
         f'"est_cost": <per person, {currency}>, "duration_min": <int>, "lat": <approx>, "lon": <approx>}}]}}], '
-        f'"hotel_nightly_est": <typical mid-range double room per night in {city}, {currency}, number>}}'
+        f'"hotel_nightly_est": <typical mid-range double room per night in {city}, {currency}, number>, '
+        f'"taxi_per_km_est": <typical taxi fare per km in {city}, {currency}, number>}}'
     )
 
 
@@ -132,6 +168,18 @@ MESSAGES = {
         "planner_template": "The final route is ready: {days} days, total cost ~{total} {cur}. All days approved for budget and logistics.",
         "say_propose_default": "My proposals are ready.",
         "say_revise_default": "Here are some alternatives.",
+        "assumed_arrival": "Arrival time not given — assuming {time}.",
+        "assumed_departure": "Departure time not given — assuming {time}.",
+        "lodging_part_v2": "(incl. hotels est. {stays} {cur} and transfers est. {transfers} {cur})",
+        "bases": "Where you stay: {parts}.",
+        "base_part": "{hotel}, {nights} night(s) {check_in} → {check_out}",
+        "hotel_unknown": "a hotel in this area",
+        "airport_found": "Airport: {name}, {km} km from the centre — transfers are estimates.",
+        "airport_none": "No airport found within 60 km — the plan has no airport transfers.",
+        "moved": "Moved to fit arrival/departure: {items}.",
+        "moved_part": "{name} → day {day}",
+        "dropped": "Left out (no room around arrival/departure): {items}.",
+        "logistics_reason_hotel": "day {day} does not fit the time available (~{hours}h of activities and travel from the hotel) — need an alternative closer to the hotel",
     },
     "az": {
         "start": "{city} üçün {days} günlük plan hazırlanır — 4 agent işə başlayır.",
@@ -153,6 +201,18 @@ MESSAGES = {
         "planner_template": "Yekun marşrut hazırdır: {days} gün, ümumi xərc ~{total} {cur}. Bütün günlər büdcə və logistika baxımından təsdiqlənib.",
         "say_propose_default": "Təkliflərim hazırdır.",
         "say_revise_default": "Alternativlər təklif edirəm.",
+        "assumed_arrival": "Gəliş saatı verilmədi — {time} qəbul edildi.",
+        "assumed_departure": "Gediş saatı verilmədi — {time} qəbul edildi.",
+        "lodging_part_v2": "(otellər təxminən {stays} {cur} və transferlər təxminən {transfers} {cur} daxil)",
+        "bases": "Qalacağınız yer: {parts}.",
+        "base_part": "{hotel}, {nights} gecə {check_in} → {check_out}",
+        "hotel_unknown": "bu ərazidə otel",
+        "airport_found": "Aeroport: {name}, mərkəzdən {km} km — transferlər təxminidir.",
+        "airport_none": "60 km radiusda aeroport tapılmadı — planda aeroport transferi yoxdur.",
+        "moved": "Gəliş/gedişə sığması üçün köçürüldü: {items}.",
+        "moved_part": "{name} → gün {day}",
+        "dropped": "Plana sığmadı (gəliş/gediş günlərində yer yoxdur): {items}.",
+        "logistics_reason_hotel": "gün {day} mövcud vaxta sığmır (~{hours} saat aktivlik və oteldən yol) — otelə daha yaxın alternativ lazımdır",
     },
 }
 

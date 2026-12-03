@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from app.agents import budget
+from app.agents import bases, budget
 from app.models import Trip
 
 from .conftest import make_item
@@ -63,14 +63,64 @@ def test_approval_message_localized():
     assert "büdcə" in msg.lower() or "Büdcə" in msg
 
 
-def test_lodging_block_math():
+CENTER = (41.90, 12.49)
+AIRPORT = {"name": "Fiumicino", "lat": 41.80, "lon": 12.25, "km_to_center": 22.6}
+
+
+def lodging(trip, num_days, base_list=None, nightly=80.0, taxi=2.0, airport=AIRPORT, hotels=()):
+    base_list = base_list or [{"lat": CENTER[0], "lon": CENTER[1], "from_day": 1, "to_day": num_days}]
+    times = bases.resolve_times(None, None, num_days)
+    return budget.build_lodging(trip, num_days, nightly, taxi, base_list, list(hotels), airport, CENTER, times)
+
+
+def test_build_lodging_single_stay_math():
     # 2 gecə, 3 nəfər → 2 otaq: 80 × 2 × 2 = 320
-    block = budget.lodging_block(make_trip(travelers=3, nights=2), 80.0)
-    assert block == {"nightly": 80.0, "nights": 2, "rooms": 2, "total": 320.0}
+    block = lodging(make_trip(travelers=3, nights=2), 3)
+    (stay,) = block["stays"]
+    assert (stay["nights"], stay["nightly_est"], stay["total"]) == (2, 80.0, 320.0)
+    assert block["rooms"] == 2 and block["stays_total"] == 320.0
+    assert [t["kind"] for t in block["transfers"]] == ["arrival", "departure"]
+    assert block["transfers_total"] == round(sum(t["cost_est"] for t in block["transfers"]), 2)
+    assert block["total"] == round(320.0 + block["transfers_total"], 2)
+    assert (block["arrival"], block["departure"]) == ("10:00", "20:00")
+    assert block["assumed"] == {"arrival": True, "departure": True}
 
 
-def test_lodging_block_same_day_trip_returns_none():
-    assert budget.lodging_block(make_trip(nights=0), 80.0) is None
+def test_build_lodging_sums_every_stay():
+    two = [
+        {"lat": CENTER[0], "lon": CENTER[1], "from_day": 1, "to_day": 3},
+        {"lat": 41.96, "lon": 12.70, "from_day": 4, "to_day": 6},
+    ]
+    block = lodging(make_trip(nights=5), 6, base_list=two)
+    assert [s["nights"] for s in block["stays"]] == [3, 2]
+    assert block["stays_total"] == 400.0
+    assert [t["kind"] for t in block["transfers"]] == ["arrival", "hotel_change", "departure"]
+
+
+def test_build_lodging_without_taxi_estimate_has_no_transfer_cost():
+    block = lodging(make_trip(nights=2), 3, taxi=None)
+    assert all(t["cost_est"] is None for t in block["transfers"])
+    assert block["transfers_total"] == 0 and block["total"] == block["stays_total"]
+
+
+def test_build_lodging_same_day_trip_has_no_stays():
+    block = lodging(make_trip(nights=0), 1)
+    assert block["stays"] == [] and block["transfers"] == [] and block["total"] == 0
+
+
+def test_build_lodging_total_is_used_by_the_budget_check():
+    trip = make_trip(1000.0, nights=2)
+    block = lodging(trip, 3)
+    days = [{"day": 1, "items": [make_item(est_cost=30)]}]
+    _, total, _ = budget.check(trip, days, lodging=block)
+    assert total == round(30 + block["total"], 2)
+
+
+def test_approval_message_mentions_hotels_and_transfers():
+    trip = make_trip(2000.0, nights=2)
+    block = lodging(trip, 3)
+    msg = budget.approval_message(trip, 500.0, block)
+    assert str(block["stays_total"]) in msg and str(block["transfers_total"]) in msg
 
 
 def test_lodging_included_in_total():

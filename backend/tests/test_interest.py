@@ -4,6 +4,7 @@ import pytest
 
 from app.agents import interest
 from app.agents.base import AgentError
+from app.llm import prompts
 from app.models import Trip
 
 from .conftest import make_item
@@ -56,12 +57,36 @@ async def test_propose_returns_hotel_estimate(monkeypatch):
             "say": "ok",
             "days": [{"day": 1, "items": [{"name": "Colosseum"}]}],
             "hotel_nightly_est": 95,
+            "taxi_per_km_est": "1.8",
         }, None
 
     monkeypatch.setattr(interest, "ask_json", fake_ask_json)
-    say, days, hotel_nightly, _ = await interest.propose(make_trip(), 1)
+    say, days, hotel_nightly, taxi_per_km, _ = await interest.propose(make_trip(), 1)
     assert hotel_nightly == 95.0
+    assert taxi_per_km == 1.8
     assert days[0]["items"][0]["name"] == "Colosseum"
+
+
+async def test_propose_passes_flight_times_to_the_prompt(monkeypatch):
+    seen = {}
+
+    async def fake_ask_json(system, user, max_tokens, temperature=0.7):
+        seen["user"] = user
+        return {"say": "ok", "days": [{"day": 1, "items": [{"name": "Colosseum"}]}]}, None
+
+    monkeypatch.setattr(interest, "ask_json", fake_ask_json)
+    text = prompts.arrival_block(2, "10:00", "20:00")
+    *_, taxi, _ = await interest.propose(make_trip(), 1, arrival_text=text)
+    assert text in seen["user"]
+    assert "taxi_per_km_est" in seen["user"]
+    assert taxi is None
+
+
+def test_parse_taxi_per_km():
+    assert interest._parse_taxi_per_km(2) == 2.0
+    assert interest._parse_taxi_per_km(-1) is None
+    assert interest._parse_taxi_per_km("x") is None
+    assert interest._parse_taxi_per_km(5000) is None
 
 
 async def test_revise_replaces_objected_item(monkeypatch):

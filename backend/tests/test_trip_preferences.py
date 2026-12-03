@@ -86,3 +86,34 @@ async def test_create_trip_invalid_pace_422(client):
     payload = {**VALID_PAYLOAD, "pace": "turbo"}
     resp = await client.post("/api/trips", json=payload, headers=headers)
     assert resp.status_code == 422
+
+
+# --- Gəliş/gediş sətri: trip-in real (və ya qəbul edilmiş) saatları ---
+
+def test_arrival_block_uses_the_real_times():
+    text = prompts.arrival_block(5, "10:00", "20:00")
+    assert "Day 1: arrival at 10:00, light day" in text
+    assert "Day 5: at the airport by 17:30 (max 2 activities)" in text
+
+
+def test_arrival_block_with_other_times():
+    text = prompts.arrival_block(3, "13:45", "16:30")
+    assert "arrival at 13:45" in text and "Day 3: at the airport by 14:00" in text
+
+
+def test_arrival_block_late_arrival_and_early_flight_mean_no_activities():
+    text = prompts.arrival_block(4, "19:30", "09:00")
+    assert "Day 1: arrival at 19:30, no activities" in text
+    assert "Day 4: at the airport by 06:30, no activities" in text
+
+
+def test_arrival_block_one_day_trip():
+    assert prompts.arrival_block(1, None, None) == ""
+    assert prompts.arrival_block(1, None, "18:00").strip() == "Day 1: at the airport by 15:30."
+
+
+def test_propose_prompt_includes_arrival_block():
+    block = prompts.arrival_block(2, "10:00", "20:00")
+    p = prompts.interest_propose("Rome", 2, [], 1, "USD", "en", arrival_text=block)
+    assert block in p
+    assert "taxi_per_km_est" in p

@@ -5,35 +5,33 @@ from datetime import timedelta
 from ..llm import prompts
 from ..llm.client import LLMResult
 from ..models import Trip
+from . import bases
 from .base import ask_text
-from .logistics import _coords, travel_minutes
-
-DAY_START_MIN = 9 * 60 + 30
-ITEM_GAP_MIN = 20
-DEFAULT_TRAVEL_MIN = 30
 
 
 def build_schedule(
     trip: Trip, days: list[dict], weather: list[dict | None] | None = None, lodging: dict | None = None
 ) -> tuple[list[dict], float]:
-    """Hər günə başlama vaxtları verir; gecə həyatı günün sonuna keçirilir."""
+    """Hər günə başlama vaxtları verir; gecə həyatı günün sonuna keçirilir.
+
+    With a v2 lodging block every day starts and ends at its hotel and carries `base` (index
+    into lodging.stays) and `events` (arrival, check-in, hotel change, departure...). Old
+    itineraries keep the plain 09:30 schedule.
+    """
+    ctx = bases.context(lodging, len(days))
     result_days = []
     current_date = trip.start_date
     for idx, d in enumerate(days):
-        items = sorted(d["items"], key=lambda i: i["category"] == "nightlife")
-        t = DAY_START_MIN
-        out, prev = [], None
-        for item in items:
-            if prev is not None:
-                ca, cb = _coords(prev), _coords(item)
-                t += travel_minutes(ca, cb) if (ca and cb) else DEFAULT_TRAVEL_MIN
-            out.append({**item, "start_time": f"{(t // 60) % 24:02d}:{t % 60:02d}"})
-            t += item["duration_min"] + ITEM_GAP_MIN
-            prev = item
-        result_days.append({
+        tl = bases.simulate_day(ctx, d["day"], d["items"])
+        out = [{**item, "start_time": bases.fmt(t)} for item, t in zip(tl.items, tl.starts)]
+        day = {
             "day": d["day"], "date": str(current_date), "items": out,
             "weather": weather[idx] if weather and idx < len(weather) else None,
-        })
+        }
+        if ctx is not None:
+            day["base"] = tl.base
+            day["events"] = tl.events
+        result_days.append(day)
         current_date += timedelta(days=1)
 
     activities = sum(i["est_cost"] for d in days for i in d["items"]) * trip.travelers

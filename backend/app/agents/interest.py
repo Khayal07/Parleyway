@@ -43,31 +43,42 @@ def normalize_days(raw_days: list, num_days: int) -> list[dict]:
     return days
 
 
-def _parse_hotel_nightly(raw) -> float | None:
+def _parse_estimate(raw, ceiling: float) -> float | None:
     try:
-        nightly = round(float(raw), 2)
+        value = round(float(raw), 2)
     except (TypeError, ValueError):
         return None
-    return nightly if 0 < nightly <= 10000 else None
+    return value if 0 < value <= ceiling else None
+
+
+def _parse_hotel_nightly(raw) -> float | None:
+    return _parse_estimate(raw, 10000)
+
+
+def _parse_taxi_per_km(raw) -> float | None:
+    return _parse_estimate(raw, 1000)
 
 
 async def propose(
-    trip: Trip, num_days: int, pois: dict[str, list[dict]] | None = None, weather_text: str = ""
-) -> tuple[str, list[dict], float | None, LLMResult]:
+    trip: Trip, num_days: int, pois: dict[str, list[dict]] | None = None, weather_text: str = "",
+    arrival_text: str = "",
+) -> tuple[str, list[dict], float | None, float | None, LLMResult]:
+    """(say, days, hotel nightly estimate, taxi fare per km estimate, llm) — one LLM call."""
     data, llm = await ask_json(
         prompts.INTEREST_SYSTEM,
         prompts.interest_propose(
             trip.city, num_days, list(trip.interests or []), trip.travelers, trip.currency, trip.language,
             pois_text=prompts.poi_block(pois or {}), weather_text=weather_text,
             must_visit=list(trip.must_visit or []), avoid=list(trip.avoid or []),
-            pace=trip.pace or "normal",
+            pace=trip.pace or "normal", arrival_text=arrival_text,
         ),
         # Longer trips need room for every day in one JSON answer
         max_tokens=max(1500, 400 + 320 * num_days),
     )
     say = str(data.get("say", prompts.msg(trip.language, "say_propose_default"))).strip()
     hotel_nightly = _parse_hotel_nightly(data.get("hotel_nightly_est"))
-    return say, normalize_days(data.get("days", []), num_days), hotel_nightly, llm
+    taxi_per_km = _parse_taxi_per_km(data.get("taxi_per_km_est"))
+    return say, normalize_days(data.get("days", []), num_days), hotel_nightly, taxi_per_km, llm
 
 
 async def revise(

@@ -32,8 +32,15 @@ def _coords(item: dict) -> tuple[float, float] | None:
     return None
 
 
-def check(days: list[dict], lang: str = "en") -> tuple[bool, list[dict], list[dict]]:
-    """(uyğundur?, günlük statistika, etirazlar). Sığmayan gündə ən uzaq item etiraz alır."""
+def check(days: list[dict], lang: str = "en", ctx=None) -> tuple[bool, list[dict], list[dict]]:
+    """(uyğundur?, günlük statistika, etirazlar). Sığmayan gündə ən uzaq item etiraz alır.
+
+    With a lodging context (bases.Context) a day runs hotel → stops → hotel, including the
+    airport / hotel-change legs, and must fit that day's own time window; the stop farthest
+    from the hotel gets the objection. Without one (old itineraries) the old 12 h rule applies.
+    """
+    if ctx is not None:
+        return _check_with_hotel(days, lang, ctx)
     objections, stats = [], []
     for d in days:
         located = [(i, _coords(i)) for i in d["items"] if _coords(i)]
@@ -60,6 +67,38 @@ def check(days: list[dict], lang: str = "en") -> tuple[bool, list[dict], list[di
                     ),
                 }
             )
+    return len(objections) == 0, stats, objections
+
+
+def _check_with_hotel(days: list[dict], lang: str, ctx) -> tuple[bool, list[dict], list[dict]]:
+    from .bases import simulate_day  # bases imports this module
+
+    objections, stats = [], []
+    for d in days:
+        # Same rule as before (travel + activity time, no buffers), now with the hotel legs
+        tl = simulate_day(ctx, d["day"], d["items"], gap=0, unknown_travel=0)
+        stats.append({"day": d["day"], "travel_min": tl.travel_min, "active_min": tl.active_min})
+        if tl.fits:
+            continue
+        anchor = ctx.anchor(d["day"])
+        located = [(i, _coords(i)) for i in d["items"] if _coords(i)]
+        if anchor and located:
+            far_item = max(located, key=lambda e: haversine_km(e[1], anchor))[0]
+        elif len(located) >= 2:
+            far_item = max(
+                located,
+                key=lambda e: sum(haversine_km(e[1], o) for _, o in located if o != e[1]),
+            )[0]
+        else:
+            continue
+        objections.append({
+            "day": d["day"],
+            "name": far_item["name"],
+            "reason": prompts.msg(
+                lang, "logistics_reason_hotel", day=d["day"],
+                hours=round((tl.travel_min + tl.active_min) / 60, 1),
+            ),
+        })
     return len(objections) == 0, stats, objections
 
 

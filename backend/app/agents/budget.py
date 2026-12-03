@@ -5,22 +5,46 @@ from math import ceil
 from ..llm import prompts
 from ..llm.client import LLMResult
 from ..models import Trip
+from . import bases
 from .base import ask_text
 
 MIN_TARGET_COST = 5.0
 
 
-def lodging_block(trip: Trip, nightly: float) -> dict | None:
-    """Otel xərci bloku: gecə sayı × otaq sayı × gecəlik qiymət. Eyni günlük trip-də None."""
-    nights = (trip.end_date - trip.start_date).days
-    if nights <= 0:
-        return None
+def build_lodging(
+    trip: Trip,
+    num_days: int,
+    nightly: float | None,
+    taxi_per_km: float | None,
+    base_list: list[dict],
+    hotels: list[dict],
+    airport: dict | None,
+    center: tuple[float, float] | None,
+    times: dict,
+) -> dict:
+    """Lodging block (v2): every stay (nights × rooms × nightly estimate) plus the transfers.
+
+    `total` keeps the old meaning (everything that is not an activity), so the budget check,
+    the planner total and the client-side budget simulator use the same formula as before.
+    """
     rooms = ceil(trip.travelers / 2)
+    stays = bases.build_stays(base_list, hotels, trip.start_date, num_days, nightly, rooms)
+    transfers = bases.build_transfers(stays, airport, center, times, taxi_per_km, trip.travelers, num_days)
+    stays_total = round(sum(s["total"] for s in stays), 2)
+    transfers_total = round(sum(t["cost_est"] or 0 for t in transfers), 2)
     return {
-        "nightly": round(nightly, 2),
-        "nights": nights,
+        "v": 2,
         "rooms": rooms,
-        "total": round(nightly * nights * rooms, 2),
+        "stays": stays,
+        "airport": airport,
+        "transfers": transfers,
+        "center": {"lat": center[0], "lon": center[1]} if center else None,
+        "arrival": times["arrival"],
+        "departure": times["departure"],
+        "assumed": times["assumed"],
+        "stays_total": stays_total,
+        "transfers_total": transfers_total,
+        "total": round(stays_total + transfers_total, 2),
     }
 
 
@@ -59,7 +83,13 @@ def check(trip: Trip, days: list[dict], lodging: dict | None = None) -> tuple[bo
 
 def approval_message(trip: Trip, total: float, lodging: dict | None = None) -> str:
     text = prompts.msg(trip.language, "budget_ok", total=total, budget=float(trip.budget), cur=trip.currency)
-    if lodging:
+    if lodging and "stays" in lodging:
+        if lodging["total"]:
+            text += " " + prompts.msg(
+                trip.language, "lodging_part_v2",
+                stays=lodging["stays_total"], transfers=lodging["transfers_total"], cur=trip.currency,
+            )
+    elif lodging:
         text += " " + prompts.msg(trip.language, "lodging_part", total=lodging["total"], cur=trip.currency)
     return text
 
