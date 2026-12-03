@@ -59,6 +59,26 @@ export interface ItineraryItem {
   wiki?: string | null;
 }
 
+export type PlaceType = "airport" | "hotel" | "center" | "stop";
+
+// A fixed step of the day (not a stop): airport transfer, check-in, hotel change, ...
+export interface DayEvent {
+  kind: "arrival" | "bag_drop" | "check_in" | "check_out" | "bag_pickup" | "hotel_change" | "departure";
+  at: "start" | "end";
+  time: string;
+  place?: string | null;
+  bags_stored?: boolean;
+  from?: string | null;
+  from_type?: PlaceType;
+  to?: string | null;
+  to_type?: PlaceType;
+  km?: number;
+  minutes?: number;
+  cost_est?: number | null;
+  airport_by?: string;
+  flight?: string;
+}
+
 export interface ItineraryDay {
   day: number;
   date: string;
@@ -69,14 +89,67 @@ export interface ItineraryDay {
     t_min: number | null;
     precip: number | null;
   } | null;
+  // Only in plans with hotel bases: index into lodging.stays, and the day's fixed steps
+  base?: number | null;
+  events?: DayEvent[];
 }
 
-interface Lodging {
+export interface Stay {
+  name: string | null;
+  lat: number | null;
+  lon: number | null;
+  from_day: number;
+  to_day: number;
+  nights: number;
+  check_in: string;
+  check_out: string;
+  nightly_est: number | null;
+  total: number;
+}
+
+export interface Transfer {
+  kind: "arrival" | "hotel_change" | "departure";
+  day: number;
+  from: string | null;
+  from_type: PlaceType;
+  to: string | null;
+  to_type: PlaceType;
+  km: number;
+  minutes: number;
+  cost_est: number | null;
+}
+
+export interface Airport {
+  name: string;
+  lat: number;
+  lon: number;
+  km_to_center: number;
+}
+
+// Plans made before hotel bases: one nightly estimate
+export interface LegacyLodging {
   nightly: number;
   nights: number;
   rooms: number;
   total: number;
 }
+
+export interface LodgingV2 {
+  v: 2;
+  rooms: number;
+  stays: Stay[];
+  airport: Airport | null;
+  transfers: Transfer[];
+  center: { lat: number; lon: number } | null;
+  arrival: string | null;
+  departure: string | null;
+  assumed: { arrival: boolean; departure: boolean };
+  stays_total: number;
+  transfers_total: number;
+  total: number;
+}
+
+export type Lodging = LegacyLodging | LodgingV2;
 
 export interface Itinerary {
   days: ItineraryDay[];

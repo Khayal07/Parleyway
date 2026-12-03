@@ -89,7 +89,8 @@ export default function MapCanvas({
     () => (itinerary ? budgetFromItinerary(itinerary, trip) : null),
     [itinerary, trip],
   );
-  const simMin = baseAlloc ? Math.round(baseAlloc.lodging + baseAlloc.food) : 0;
+  // Hotels, transfers and food are never trimmed by the simulator
+  const simMin = baseAlloc ? Math.round(baseAlloc.lodging + baseAlloc.transfers + baseAlloc.food) : 0;
   const simMax = baseAlloc ? Math.max(trip.budget, Math.round(baseAlloc.spent)) : 0;
 
   // Trip dəyişəndə simulyator sıfırlanır

@@ -27,9 +27,10 @@ export default function BudgetGauge({ alloc, currency }: Props) {
 
   const segments = [
     { key: "lodging", value: alloc.lodging, color: "#33568f", label: t.gauge.lodging },
+    { key: "transfers", value: alloc.transfers, color: "#7b4bab", label: t.gauge.transfers },
     { key: "food", value: alloc.food, color: "#9a6a10", label: t.gauge.food },
     { key: "fun", value: alloc.fun, color: "#1f7a4d", label: t.gauge.fun },
-  ];
+  ].filter((s) => s.key !== "transfers" || s.value > 0); // older plans have no transfers
 
   // Fraksiyalar (cəmi 1-i keçməsin — aşımda proporsional sıxılır)
   const spentFrac = budget > 0 ? Math.min(1, alloc.spent / budget) : 1;

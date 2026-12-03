@@ -1,8 +1,10 @@
 import type { Itinerary, Trip } from "../types";
 import type { LiveProposal } from "../hooks/useLivePoints";
+import { lodgingParts } from "./lodging";
 
 export interface BudgetAllocation {
   lodging: number;
+  transfers: number; // airport / hotel-change taxis (estimates)
   food: number;
   fun: number;
   reserve: number; // büdcə − xərclənən (mənfi = aşılıb)
@@ -11,12 +13,13 @@ export interface BudgetAllocation {
   over: boolean;
 }
 
-// est_cost adambaşınadır: cəm = Σ(items)×nəfər + otel (backend budget agenti ilə eyni düstur)
+// est_cost adambaşınadır: cəm = Σ(items)×nəfər + otel + transferlər (backend budget agenti ilə eyni düstur)
 function allocate(
   items: { category: string; est_cost: number }[],
   travelers: number,
   lodging: number,
   budget: number,
+  transfers = 0,
 ): BudgetAllocation {
   let food = 0;
   let fun = 0;
@@ -26,9 +29,10 @@ function allocate(
   }
   food = Math.round(food * travelers);
   fun = Math.round(fun * travelers);
-  const spent = lodging + food + fun;
+  const spent = lodging + transfers + food + fun;
   return {
     lodging,
+    transfers,
     food,
     fun,
     reserve: budget - spent,
@@ -39,11 +43,13 @@ function allocate(
 }
 
 export function budgetFromItinerary(itinerary: Itinerary, trip: Trip): BudgetAllocation {
+  const parts = lodgingParts(itinerary.lodging);
   return allocate(
     itinerary.days.flatMap((d) => d.items),
     trip.travelers,
-    itinerary.lodging?.total ?? 0,
+    parts.stays,
     trip.budget,
+    parts.transfers,
   );
 }
 

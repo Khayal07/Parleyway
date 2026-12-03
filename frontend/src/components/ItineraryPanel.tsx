@@ -11,7 +11,8 @@ import { CSS } from "@dnd-kit/utilities";
 import { useState } from "react";
 import { patchItinerary } from "../api";
 import { useT } from "../i18n";
-import type { Itinerary, ItineraryItem } from "../types";
+import { EVENT_ICONS, eventText, fill, isV2, placeLabel, stayForDay, transferText } from "../lib/lodging";
+import type { DayEvent, Itinerary, ItineraryItem, LodgingV2 } from "../types";
 import { useRates } from "../useRates";
 import { weatherEmoji } from "../weather";
 import { DAY_COLORS } from "./MapView";
@@ -99,6 +100,74 @@ function SortableItem({
         </button>
       )}
     </li>
+  );
+}
+
+// A fixed step of the day (transfer, check-in, ...): not draggable, aligned with the stop rows
+function EventRow({ event, currency }: { event: DayEvent; currency: string }) {
+  const t = useT();
+  const detail = transferText(event, t, currency);
+  return (
+    <li className="-mx-1.5 flex items-start gap-3 px-1.5 text-xs text-muted">
+      <span className="w-5 text-right" aria-hidden="true">{EVENT_ICONS[event.kind]}</span>
+      <span className="w-12 font-mono">{event.time}</span>
+      <span className="min-w-0 flex-1">
+        {eventText(event, t)}
+        {detail && <span className="block font-mono text-[11px]">{detail}</span>}
+      </span>
+    </li>
+  );
+}
+
+// Where the travellers sleep: one block per stay (hotel, nights, estimated price)
+function BaseBlocks({ lodging, currency, selectedDay }: { lodging: LodgingV2; currency: string; selectedDay: number }) {
+  const t = useT();
+  const ui = t.lodgingUi;
+  const stays = lodging.stays
+    .map((s, idx) => ({ s, idx }))
+    .filter(({ s }) => selectedDay === 0 || (s.from_day <= selectedDay && selectedDay <= s.to_day));
+  const assumed = [
+    lodging.assumed?.arrival && lodging.arrival ? fill(ui.assumedArrival, { time: lodging.arrival }) : null,
+    lodging.assumed?.departure && lodging.departure ? fill(ui.assumedDeparture, { time: lodging.departure }) : null,
+  ].filter(Boolean);
+  if (stays.length === 0 && !lodging.airport) return null;
+  return (
+    <div className="space-y-2 border-b border-line px-4 py-3">
+      {stays.map(({ s, idx }) => (
+        <div key={idx} className="flex items-start gap-2.5 text-sm">
+          <span
+            className="mt-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-[4px] bg-accent px-1 font-mono text-[10px] font-semibold text-white"
+            aria-hidden="true"
+          >
+            {lodging.stays.length > 1 ? `H${idx + 1}` : "H"}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="font-medium">
+              <span className="mr-1.5 font-mono text-[10px] tracking-wider text-muted uppercase">
+                {ui.base}{lodging.stays.length > 1 ? ` ${idx + 1}` : ""}
+              </span>
+              {placeLabel(s.name, "hotel", t)}
+            </div>
+            <div className="font-mono text-xs text-muted">
+              {fill(ui.nightsRange, { n: s.nights, from: s.check_in, to: s.check_out })}
+              {s.nightly_est != null && (
+                <>
+                  {" · "}~{s.nightly_est} {currency}/{ui.perNight} × {lodging.rooms} {t.rooms} = {s.total} {currency}{" "}
+                  {ui.est}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      ))}
+      {lodging.airport && (selectedDay === 0 || lodging.transfers.some((tr) => tr.day === selectedDay)) && (
+        <div className="flex items-center gap-2.5 font-mono text-xs text-muted">
+          <span className="inline-flex h-5 min-w-5 items-center justify-center" aria-hidden="true">✈</span>
+          {lodging.airport.name} · {fill(ui.airportInfo, { km: lodging.airport.km_to_center })}
+        </div>
+      )}
+      {assumed.length > 0 && <p className="font-mono text-[10px] text-muted">{assumed.join(" · ")}</p>}
+    </div>
   );
 }
 
@@ -190,12 +259,29 @@ export default function ItineraryPanel({
             />
             {t.day} {d.day}
             <span className="font-mono text-xs font-normal text-muted">{d.date}</span>
+            {stayForDay(itinerary.lodging, d.day) && (
+              <span
+                className="min-w-0 truncate text-xs font-normal text-muted"
+                title={fill(t.lodgingUi.stayAt, {
+                  hotel: placeLabel(stayForDay(itinerary.lodging, d.day)?.name, "hotel", t),
+                })}
+              >
+                ⌂ {placeLabel(stayForDay(itinerary.lodging, d.day)?.name, "hotel", t)}
+              </span>
+            )}
             {d.weather && (
               <span className="ml-auto font-mono text-xs font-normal text-muted">
                 {weatherEmoji(d.weather.code)} {d.weather.t_max}°/{d.weather.t_min}°
               </span>
             )}
           </h3>
+          {(d.events ?? []).some((e) => e.at === "start") && (
+            <ul className="mb-2 space-y-1.5">
+              {(d.events ?? []).filter((e) => e.at === "start").map((e, k) => (
+                <EventRow key={k} event={e} currency={currency} />
+              ))}
+            </ul>
+          )}
           <SortableContext
             items={d.items.map((i) => `${d.day}${SEP}${i.name}`)}
             strategy={verticalListSortingStrategy}
@@ -219,6 +305,13 @@ export default function ItineraryPanel({
               ))}
             </ol>
           </SortableContext>
+          {(d.events ?? []).some((e) => e.at === "end") && (
+            <ul className="mt-2 space-y-1.5">
+              {(d.events ?? []).filter((e) => e.at === "end").map((e, k) => (
+                <EventRow key={k} event={e} currency={currency} />
+              ))}
+            </ul>
+          )}
         </div>
       ))}
     </div>
@@ -263,6 +356,10 @@ export default function ItineraryPanel({
         </button>
       </div>
 
+      {isV2(itinerary.lodging) && (
+        <BaseBlocks lodging={itinerary.lodging} currency={currency} selectedDay={selectedDay} />
+      )}
+
       {canEdit ? (
         <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
           {body}
@@ -277,11 +374,23 @@ export default function ItineraryPanel({
         </div>
       )}
 
-      {itinerary.lodging && (
+      {isV2(itinerary.lodging) ? (
         <div className="border-t border-line px-4 py-2 text-right font-mono text-xs text-muted">
-          {t.lodging}: {itinerary.lodging.nights} {t.nights} × {itinerary.lodging.rooms} {t.rooms} ×{" "}
-          {itinerary.lodging.nightly} {currency} = {itinerary.lodging.total} {currency}
+          {t.lodgingUi.hotelsTotal}: {itinerary.lodging.stays_total} {currency}
+          {itinerary.lodging.transfers.length > 0 && (
+            <>
+              {" · "}
+              {t.lodgingUi.transfersTotal}: {itinerary.lodging.transfers_total} {currency}
+            </>
+          )}
         </div>
+      ) : (
+        itinerary.lodging && (
+          <div className="border-t border-line px-4 py-2 text-right font-mono text-xs text-muted">
+            {t.lodging}: {itinerary.lodging.nights} {t.nights} × {itinerary.lodging.rooms} {t.rooms} ×{" "}
+            {itinerary.lodging.nightly} {currency} = {itinerary.lodging.total} {currency}
+          </div>
+        )
       )}
       <div className="border-t border-line px-4 py-3 text-right font-mono text-sm">
         {t.totalCost}:{" "}

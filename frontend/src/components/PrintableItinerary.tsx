@@ -1,5 +1,6 @@
 import { useT } from "../i18n";
-import type { Itinerary, Trip } from "../types";
+import { EVENT_ICONS, eventText, fill, isV2, placeLabel, transferText } from "../lib/lodging";
+import type { DayEvent, Itinerary, Trip } from "../types";
 import { useRates } from "../useRates";
 import { weatherEmoji } from "../weather";
 
@@ -12,6 +13,22 @@ interface Props {
 export default function PrintableItinerary({ trip, itinerary }: Props) {
   const t = useT();
   const rates = useRates(trip.currency);
+  const lodging = isV2(itinerary.lodging) ? itinerary.lodging : null;
+  const ui = t.lodgingUi;
+
+  const eventRow = (e: DayEvent, k: string) => {
+    const detail = transferText(e, t, trip.currency);
+    return (
+      <tr key={k} className="border-b border-gray-300 text-gray-700">
+        <td className="w-6 py-1 font-mono text-xs">{EVENT_ICONS[e.kind]}</td>
+        <td className="w-14 py-1 font-mono text-xs">{e.time}</td>
+        <td className="py-1 text-xs" colSpan={3}>
+          {eventText(e, t)}
+          {detail && <span className="ml-2 font-mono">({detail})</span>}
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <div className="print-only px-2 font-sans text-[13px] text-black">
@@ -22,6 +39,29 @@ export default function PrintableItinerary({ trip, itinerary }: Props) {
         {trip.start_date} → {trip.end_date} · {trip.travelers} {t.people} · {t.budget}:{" "}
         {trip.budget} {trip.currency}
       </p>
+
+      {lodging && lodging.stays.length > 0 && (
+        <div className="mb-3" style={{ breakInside: "avoid" }}>
+          {lodging.stays.map((s, idx) => (
+            <p key={idx} className="text-xs">
+              <strong>
+                {ui.base}
+                {lodging.stays.length > 1 ? ` ${idx + 1}` : ""}: {placeLabel(s.name, "hotel", t)}
+              </strong>{" "}
+              <span className="font-mono">
+                · {fill(ui.nightsRange, { n: s.nights, from: s.check_in, to: s.check_out })}
+                {s.nightly_est != null &&
+                  ` · ~${s.nightly_est} ${trip.currency}/${ui.perNight} × ${lodging.rooms} ${t.rooms} = ${s.total} ${trip.currency} ${ui.est}`}
+              </span>
+            </p>
+          ))}
+          {lodging.airport && (
+            <p className="font-mono text-xs">
+              ✈ {lodging.airport.name} · {fill(ui.airportInfo, { km: lodging.airport.km_to_center })}
+            </p>
+          )}
+        </div>
+      )}
 
       {itinerary.days.map((d) => (
         <div key={d.day} className="mb-3" style={{ breakInside: "avoid" }}>
@@ -35,6 +75,7 @@ export default function PrintableItinerary({ trip, itinerary }: Props) {
           </h2>
           <table className="w-full border-collapse">
             <tbody>
+              {(d.events ?? []).filter((e) => e.at === "start").map((e, k) => eventRow(e, `s${k}`))}
               {d.items.map((i, idx) => (
                 <tr key={i.name} className="border-b border-gray-300">
                   <td className="w-6 py-1 font-mono text-xs">{idx + 1}.</td>
@@ -48,16 +89,25 @@ export default function PrintableItinerary({ trip, itinerary }: Props) {
                   </td>
                 </tr>
               ))}
+              {(d.events ?? []).filter((e) => e.at === "end").map((e, k) => eventRow(e, `e${k}`))}
             </tbody>
           </table>
         </div>
       ))}
 
-      {itinerary.lodging && (
+      {lodging ? (
         <p className="text-right font-mono text-xs">
-          {t.lodging}: {itinerary.lodging.nights} {t.nights} × {itinerary.lodging.rooms} {t.rooms} ×{" "}
-          {itinerary.lodging.nightly} {trip.currency} = {itinerary.lodging.total} {trip.currency}
+          {ui.hotelsTotal}: {lodging.stays_total} {trip.currency}
+          {lodging.transfers.length > 0 && ` · ${ui.transfersTotal}: ${lodging.transfers_total} ${trip.currency}`}
         </p>
+      ) : (
+        itinerary.lodging &&
+        !isV2(itinerary.lodging) && (
+          <p className="text-right font-mono text-xs">
+            {t.lodging}: {itinerary.lodging.nights} {t.nights} × {itinerary.lodging.rooms} {t.rooms} ×{" "}
+            {itinerary.lodging.nightly} {trip.currency} = {itinerary.lodging.total} {trip.currency}
+          </p>
+        )
       )}
       <p className="mt-1 text-right font-mono text-sm font-bold">
         {t.totalCost}: {itinerary.total_cost} {trip.currency}

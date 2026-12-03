@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap } from "react-leaflet";
 import { useT } from "../i18n";
 import type { LivePoint } from "../hooks/useLivePoints";
+import { fill, hotelPoint, isV2, placeLabel, transferLines } from "../lib/lodging";
 import type { Itinerary } from "../types";
 import PoiThumb from "./PoiThumb";
 
@@ -42,6 +43,27 @@ function liveIcon(isNew: boolean) {
     iconAnchor: [6, 6],
   });
 }
+
+// Otel bazası — kvadrat ink-blue pin "H" (iki baza olanda H1/H2); nömrəli dayanacaqlardan fərqlənir
+function hotelIcon(label: string, dimmed: boolean) {
+  const html =
+    `<div style="background:${dimmed ? "#b3bac7" : "var(--color-accent)"};color:#fff;min-width:24px;height:24px;` +
+    `padding:0 4px;border-radius:5px;display:flex;align-items:center;justify-content:center;` +
+    `border:2px solid #fff;box-shadow:0 1px 4px rgb(15 23 42 / .35);` +
+    `font:600 11px 'IBM Plex Mono',monospace">${label}</div>`;
+  return L.divIcon({ className: "", html, iconSize: [24, 24], iconAnchor: [12, 12] });
+}
+
+// Aeroport — dairəvi ink nişan, təyyarə simvolu
+function airportIcon() {
+  const html =
+    `<div style="background:var(--color-ink);color:#fff;width:26px;height:26px;border-radius:50%;` +
+    `display:flex;align-items:center;justify-content:center;border:2px solid #fff;` +
+    `box-shadow:0 1px 4px rgb(15 23 42 / .35);font:14px/1 sans-serif">✈</div>`;
+  return L.divIcon({ className: "", html, iconSize: [26, 26], iconAnchor: [13, 13] });
+}
+
+const AIRPORT_ICON = airportIcon();
 
 // Marşrutu "gəzən" canlı marker — nəbz halqalı oxra nöqtə
 function travelerIcon() {
@@ -167,6 +189,11 @@ export default function MapView({
 }: Props) {
   const t = useT();
   const days = itinerary?.days ?? [];
+  const lodging = itinerary?.lodging;
+  const stays = isV2(lodging) ? lodging.stays : [];
+  const airport = isV2(lodging) ? lodging.airport : null;
+  const transfers = useMemo(() => transferLines(lodging), [lodging]);
+  const lastDay = days.length > 0 ? days[days.length - 1].day : 0;
   const markerRefs = useRef(new Map<string, L.Marker>());
 
   // Kamera uçuşu bitəndən sonra həmin yerin popup-ı açılır
@@ -205,12 +232,24 @@ export default function MapView({
       return livePoints.map((p) => [p.lat, p.lon] as [number, number]);
     }
     const source = selectedDay === 0 ? days : days.filter((d) => d.day === selectedDay);
-    return source.flatMap((d) =>
-      d.items
+    const path = source.flatMap((d) => {
+      // Every day runs hotel → stops → hotel
+      const hotel = hotelPoint(lodging, d.day);
+      const stops = d.items
         .filter((i) => i.lat != null && i.lon != null)
-        .map((i) => [i.lat!, i.lon!] as [number, number])
-    );
-  }, [days, selectedDay, livePoints]);
+        .map((i) => [i.lat!, i.lon!] as [number, number]);
+      return hotel ? [hotel, ...stops, hotel] : stops;
+    });
+    // The airport is far from the sights: only in view when its own day is selected
+    if (selectedDay !== 0) {
+      for (const line of transfers) {
+        if (line.day !== selectedDay) continue;
+        if (line.kind === "departure") path.push(line.points[1]);
+        else path.unshift(line.points[0]);
+      }
+    }
+    return path;
+  }, [days, selectedDay, livePoints, lodging, transfers]);
 
   return (
     <div className="h-full min-h-[300px] overflow-hidden">
@@ -237,9 +276,11 @@ export default function MapView({
         {days.map((d) => {
           const color = DAY_COLORS[(d.day - 1) % DAY_COLORS.length];
           const dimmed = selectedDay !== 0 && selectedDay !== d.day;
-          const points = d.items
+          const stops = d.items
             .filter((i) => i.lat != null && i.lon != null)
             .map((i) => [i.lat!, i.lon!] as [number, number]);
+          const hotel = hotelPoint(lodging, d.day);
+          const points = hotel && stops.length > 0 ? [hotel, ...stops, hotel] : stops;
           return (
             <div key={d.day}>
               <Polyline
@@ -279,6 +320,63 @@ export default function MapView({
             </div>
           );
         })}
+        {/* Airport and hotel-change transfers: thin dashed lines */}
+        {transfers.map((line) => {
+          const dimmed = selectedDay !== 0 && selectedDay !== line.day;
+          return (
+            <Polyline
+              key={`transfer-${line.kind}-${line.day}`}
+              positions={line.points}
+              pathOptions={{ color: "#262c3b", weight: 2, opacity: dimmed ? 0.12 : 0.6, dashArray: "4 6" }}
+            />
+          );
+        })}
+
+        {stays.map((s, idx) => {
+          if (s.lat == null || s.lon == null) return null;
+          const dimmed = selectedDay !== 0 && (selectedDay < s.from_day || selectedDay > s.to_day);
+          const name = placeLabel(s.name, "hotel", t);
+          return (
+            <Marker
+              key={`hotel-${idx}`}
+              position={[s.lat, s.lon]}
+              icon={hotelIcon(stays.length > 1 ? `H${idx + 1}` : "H", dimmed)}
+              zIndexOffset={500}
+            >
+              <Tooltip direction="top" offset={[0, -14]} opacity={0.95}>
+                <span style={{ font: "500 12px Inter, sans-serif" }}>{name}</span>
+              </Tooltip>
+              <Popup>
+                <strong>{t.lodgingUi.base} {stays.length > 1 ? idx + 1 : ""} · {name}</strong>
+                <br />
+                {fill(t.lodgingUi.nightsRange, { n: s.nights, from: s.check_in, to: s.check_out })}
+                {s.nightly_est != null && (
+                  <>
+                    <br />~{s.nightly_est} {currency}/{t.lodgingUi.perNight} · {s.total} {currency} {t.lodgingUi.est}
+                  </>
+                )}
+              </Popup>
+            </Marker>
+          );
+        })}
+
+        {airport && (
+          <Marker
+            position={[airport.lat, airport.lon]}
+            icon={AIRPORT_ICON}
+            opacity={selectedDay !== 0 && selectedDay !== 1 && selectedDay !== lastDay ? 0.5 : 1}
+          >
+            <Tooltip direction="top" offset={[0, -14]} opacity={0.95}>
+              <span style={{ font: "500 12px Inter, sans-serif" }}>{airport.name}</span>
+            </Tooltip>
+            <Popup>
+              <strong>{airport.name}</strong>
+              <br />
+              {fill(t.lodgingUi.airportInfo, { km: airport.km_to_center })}
+            </Popup>
+          </Marker>
+        )}
+
         <RoutePlayer
           points={focusPoints}
           color={DAY_COLORS[(Math.max(1, selectedDay) - 1) % DAY_COLORS.length]}
