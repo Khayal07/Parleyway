@@ -34,7 +34,7 @@ _docs = {} if settings.debug_endpoints else {"docs_url": None, "redoc_url": None
 app = FastAPI(title="Parleyway API", lifespan=lifespan, **_docs)
 
 # Validator messages that are already error codes the frontend translates
-_VALIDATION_CODES = ("end_before_start", "trip_too_long")
+_VALIDATION_CODES = ("end_before_start", "trip_too_long", "invalid_time", "arrival_after_departure")
 
 
 @app.exception_handler(RequestValidationError)

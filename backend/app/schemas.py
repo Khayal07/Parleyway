@@ -1,9 +1,11 @@
+import re
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 MAX_TRIP_DAYS = 7
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 def _one_line(text: str) -> str:
@@ -45,6 +47,18 @@ class TripCreate(BaseModel):
     avoid: list[str] = Field(default_factory=list, max_length=5)
     pace: str = Field(default="normal", pattern="^(relaxed|normal|intense)$")
     language: str = Field(default="en", pattern="^(az|en)$")
+    # Local flight times, "HH:MM"; optional
+    arrival_time: str | None = None
+    departure_time: str | None = None
+
+    @field_validator("arrival_time", "departure_time", mode="before")
+    @classmethod
+    def check_time(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if not isinstance(v, str) or not TIME_RE.match(v.strip()):
+            raise ValueError("invalid_time")
+        return v.strip()
 
     @model_validator(mode="after")
     def check_dates(self):
@@ -52,6 +66,13 @@ class TripCreate(BaseModel):
             raise ValueError("end_before_start")
         if (self.end_date - self.start_date).days + 1 > MAX_TRIP_DAYS:
             raise ValueError("trip_too_long")
+        # Same-day trip: you can't fly out before you land ("HH:MM" compares as text)
+        if (
+            self.start_date == self.end_date
+            and self.arrival_time and self.departure_time
+            and self.arrival_time >= self.departure_time
+        ):
+            raise ValueError("arrival_after_departure")
         # Yer/maraq siyahıları: boşları at, hər adı 80 simvola kəs (POI kateqoriya axtarışı client
         # təmizliyindən asılı qalmasın)
         # Whitespace (newlines, tabs) collapses to single spaces: these strings go into LLM prompts
@@ -111,6 +132,8 @@ class TripOut(BaseModel):
     must_visit: list | None = None
     avoid: list | None = None
     pace: str = "normal"
+    arrival_time: str | None = None
+    departure_time: str | None = None
     language: str
     status: str
     created_at: datetime
