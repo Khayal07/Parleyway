@@ -64,9 +64,56 @@ async def test_reasoning_gets_its_own_token_room(provider, monkeypatch):
     assert body["max_completion_tokens"] == 120 + client.REASONING_TOKEN_ROOM
 
 
-async def test_older_model_keeps_temperature_and_no_reasoning(provider, monkeypatch):
+async def test_empty_effort_is_not_sent(provider, monkeypatch):
+    """The model then reasons as much as it likes, so the room for that stays."""
     sent, _ = provider
-    monkeypatch.setattr(settings, "openai_model", "gpt-4o-mini")
+    monkeypatch.setattr(settings, "openai_reasoning_effort", "")
+    await call_llm(MESSAGES, max_tokens=120, json_mode=False)
+    _, body = sent[0]
+    assert "reasoning_effort" not in body
+    assert body["max_completion_tokens"] == 120 + client.REASONING_TOKEN_ROOM
+
+
+REFUSED_EFFORT = httpx.Response(400, json={"error": {"message": "Unsupported parameter: 'reasoning_effort'"}})
+
+
+async def test_model_that_refuses_the_effort_is_asked_without_it(provider):
+    sent, answers = provider
+    answers["api.openai.com"] = [REFUSED_EFFORT, ok()]
+    result = await call_llm(MESSAGES, max_tokens=800)
+    assert result.provider == "openai" and result.fallback_reason is None
+    first, second = (body for _, body in sent)
+    assert first["reasoning_effort"] == "none" and "reasoning_effort" not in second
+    assert second["max_completion_tokens"] == 800 + client.REASONING_TOKEN_ROOM
+
+
+@pytest.mark.parametrize("refusals, calls", [
+    ([REFUSED_EFFORT, REFUSED_EFFORT], 2),  # once more, not for ever
+    ([httpx.Response(400, json={"error": {"message": "context too long"}})], 1),
+])
+async def test_other_bad_requests_go_to_the_backup(provider, refusals, calls):
+    sent, answers = provider
+    answers["api.openai.com"] = list(refusals)
+    assert (await call_llm(MESSAGES)).provider == "openrouter"
+    assert [host for host, _ in sent].count("api.openai.com") == calls
+
+
+async def test_backup_model_that_must_reason_is_asked_without_the_switch(provider):
+    sent, answers = provider
+    answers["api.openai.com"] = httpx.Response(500, text="down")
+    answers["openrouter.ai"] = [httpx.Response(400, text="Reasoning is mandatory for this endpoint"), ok()]
+    assert (await call_llm(MESSAGES, max_tokens=800)).provider == "openrouter"
+    _, first, second = (body for _, body in sent)
+    assert first["reasoning"] == {"effort": "none"} and "reasoning" not in second
+    assert second["max_tokens"] == 800 + client.REASONING_TOKEN_ROOM
+
+
+@pytest.mark.parametrize("model", [
+    "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo", "ft:gpt-4o-mini:org::id", "ft:gpt-3.5-turbo-0125:org::id",
+])
+async def test_older_model_keeps_temperature_and_no_reasoning(provider, monkeypatch, model):
+    sent, _ = provider
+    monkeypatch.setattr(settings, "openai_model", model)
     await call_llm(MESSAGES, max_tokens=800, temperature=0.7)
     _, body = sent[0]
     assert body["temperature"] == 0.7 and body["max_completion_tokens"] == 800

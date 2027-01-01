@@ -40,7 +40,7 @@ BUSY_CODES = ("http_429", "http_502", "http_503")
 BUSY_WAIT_S = 3
 
 # Models that take `temperature` and know nothing about `reasoning_effort`
-_CLASSIC_MODELS = ("gpt-4o", "gpt-4.1")
+_CLASSIC_MODELS = ("gpt-4", "gpt-3.5")
 
 
 class LLMError(Exception):
@@ -69,17 +69,45 @@ def _limits(provider: str, model: str, max_tokens: int, temperature: float) -> d
             "temperature": temperature,
             "reasoning": {"effort": "none"},
         }
-    if model.startswith(_CLASSIC_MODELS):
+    if model.removeprefix("ft:").startswith(_CLASSIC_MODELS):  # ft: a fine-tune of that model
         return {"max_completion_tokens": max_tokens, "temperature": temperature}
     # GPT-6: `max_tokens` is deprecated and `temperature` must stay at its default
     effort = settings.openai_reasoning_effort
     room = 0 if effort == "none" else REASONING_TOKEN_ROOM
-    return {"max_completion_tokens": max_tokens + room, "reasoning_effort": effort}
+    limits = {"max_completion_tokens": max_tokens + room}
+    return {**limits, "reasoning_effort": effort} if effort else limits
+
+
+def _without_reasoning(provider: str, payload: dict, error: str, max_tokens: int) -> dict | None:
+    """The refused request without its reasoning field, or None when that field was not the problem."""
+    if provider == "openrouter":
+        # Some models always reason and refuse "none"; the error does not always say so
+        return {k: v for k, v in payload.items() if k != "reasoning"}
+    if "reasoning_effort" not in payload or "reasoning_effort" not in error:
+        return None
+    rest = {k: v for k, v in payload.items() if k != "reasoning_effort"}
+    # Now the model decides how much it reasons, so the limit has to leave room for it
+    return {**rest, "max_completion_tokens": max_tokens + REASONING_TOKEN_ROOM}
 
 
 def _api_key(provider: str) -> str | None:
     key = PROVIDERS[provider]["api_key"]()
     return key if key and not key.startswith("sk-...") else None
+
+
+async def _post(provider: str, api_key: str, payload: dict, timeout: float) -> httpx.Response:
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            return await client.post(
+                f"{PROVIDERS[provider]['base_url']}/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json=payload,
+            )
+    except httpx.TimeoutException as e:
+        raise LLMError(provider, "timeout", type(e).__name__) from e
+    except httpx.HTTPError as e:
+        # Only the type: httpx quotes a malformed Authorization header, key included, in its message
+        raise LLMError(provider, "network", type(e).__name__) from None
 
 
 async def _call_provider(
@@ -95,18 +123,11 @@ async def _call_provider(
     if json_mode and cfg["supports_json_mode"]:
         payload["response_format"] = {"type": "json_object"}
 
-    try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.post(
-                f"{cfg['base_url']}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json=payload,
-            )
-    except httpx.TimeoutException as e:
-        raise LLMError(provider, "timeout", type(e).__name__) from e
-    except httpx.HTTPError as e:
-        # Only the type: httpx quotes a malformed Authorization header, key included, in its message
-        raise LLMError(provider, "network", type(e).__name__) from None
+    resp = await _post(provider, api_key, payload, timeout)
+    if resp.status_code == 400:
+        retry = _without_reasoning(provider, payload, resp.text, max_tokens)
+        if retry is not None:
+            resp = await _post(provider, api_key, retry, timeout)
     if resp.status_code != 200:
         raise LLMError(provider, f"http_{resp.status_code}", resp.text[:200])
 

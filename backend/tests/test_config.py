@@ -45,3 +45,13 @@ def test_primary_provider_is_tidied(raw, used):
 def test_unknown_primary_provider_stops_the_start():
     with pytest.raises(ValueError, match="PRIMARY_PROVIDER"):
         Settings(_env_file=None, primary_provider="opnai")
+
+
+@pytest.mark.parametrize("raw, used", [("", ""), (" \n", ""), (" Low ", "low"), ("minimal", "minimal"), ("xhigh", "xhigh")])
+def test_reasoning_effort_is_tidied(raw, used):
+    assert Settings(_env_file=None, openai_reasoning_effort=raw).openai_reasoning_effort == used
+
+
+def test_unknown_reasoning_effort_stops_the_start():
+    with pytest.raises(ValueError, match="OPENAI_REASONING_EFFORT"):
+        Settings(_env_file=None, openai_reasoning_effort="lots")

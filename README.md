@@ -137,7 +137,7 @@ Vercel functions share no memory and may stop once a response is sent, so the ru
 | `OPENROUTER_API_KEY` | Fallback provider key |
 | `PRIMARY_PROVIDER` | `openai` (default) or `openrouter` |
 | `OPENAI_MODEL` | Default: `gpt-6-luna`. OpenAI shuts `gpt-4o-mini` down on 14 January 2027, so replace it if it is still set. |
-| `OPENAI_REASONING_EFFORT` | `none` (default, fastest), `low`, `medium` or `high`. Ignored by older models such as `gpt-4o-mini`. |
+| `OPENAI_REASONING_EFFORT` | `none` (default, fastest), `minimal`, `low`, `medium`, `high` or `xhigh`; any other value stops the start. Empty: not sent, the model uses its own default. Never sent to `gpt-4*` and `gpt-3.5*` models and their fine-tunes, which do not know it. |
 | `OPENROUTER_MODEL` | Default: `openrouter/free` |
 | `GEOAPIFY_API_KEY` | Optional. Real POI candidates, the airport and hotels from [Geoapify Places](https://www.geoapify.com/) (free tier: 3,000 credits/day). If empty, the system falls back to LLM knowledge + Nominatim geocoding, an unnamed hotel spot at the stops' centroid and no airport transfers. |
 | `JWT_SECRET` | Secret for signing auth tokens. **Override the default with a long random string.** |

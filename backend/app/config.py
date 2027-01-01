@@ -10,6 +10,8 @@ PUBLIC_JWT_SECRETS = ("", DEFAULT_JWT_SECRET, "change-me-to-a-long-random-string
 MIN_JWT_SECRET_LEN = 32
 LOCAL_DB_HOSTS = ("db", "localhost", "127.0.0.1", "::1")
 
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
+
 # libpq query parameters asyncpg does not understand; SSL is passed via connect_args instead
 _LIBPQ_ONLY_PARAMS = {"sslmode", "channel_binding", "sslrootcert", "sslcert", "sslkey", "options"}
 
@@ -58,7 +60,7 @@ class Settings(BaseSettings):
     geoapify_api_key: str = ""
     primary_provider: str = "openai"
     openai_model: str = "gpt-6-luna"
-    # none | low | medium | high: how long the model may think before it answers
+    # One of REASONING_EFFORTS: how long the model may think before it answers. Empty: not sent
     openai_reasoning_effort: str = "none"
     openrouter_model: str = "openrouter/free"
 
@@ -86,6 +88,15 @@ class Settings(BaseSettings):
         v = v.strip().lower() or "openai"
         if v not in ("openai", "openrouter"):
             raise ValueError("PRIMARY_PROVIDER must be openai or openrouter")
+        return v
+
+    @field_validator("openai_reasoning_effort")
+    @classmethod
+    def known_effort(cls, v: str) -> str:
+        """With a typo every call would be refused and go to the backup model."""
+        v = v.strip().lower()
+        if v and v not in REASONING_EFFORTS:
+            raise ValueError(f"OPENAI_REASONING_EFFORT must be empty or one of: {', '.join(REASONING_EFFORTS)}")
         return v
 
     @field_validator("openai_api_key", "openrouter_api_key", "geoapify_api_key", "jwt_secret", mode="before")
