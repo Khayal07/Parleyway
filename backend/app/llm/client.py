@@ -33,7 +33,11 @@ _CLASSIC_MODELS = ("gpt-4o", "gpt-4.1")
 
 
 class LLMError(Exception):
-    pass
+    """`code` is safe to show; `detail` (the provider's own words) belongs in the log only."""
+
+    def __init__(self, provider: str, code: str, detail: str = ""):
+        super().__init__(f"{provider}: {code}" + (f" — {detail}" if detail else ""))
+        self.code = code
 
 
 @dataclass
@@ -41,7 +45,7 @@ class LLMResult:
     content: str
     provider: str
     model: str
-    fallback_reason: str | None = None
+    fallback_reason: str | None = None  # LLMError.code of the primary provider
     truncated: bool = False  # cut off at the token limit
 
 
@@ -68,29 +72,34 @@ async def _call_provider(
     cfg = PROVIDERS[provider]
     api_key = cfg["api_key"]()
     if not api_key or api_key.startswith("sk-..."):
-        raise LLMError(f"{provider}: API açarı təyin edilməyib")
+        raise LLMError(provider, "no_key")
 
     model = cfg["model"]()
     payload: dict = {"model": model, "messages": messages, **_limits(provider, model, max_tokens, temperature)}
     if json_mode and cfg["supports_json_mode"]:
         payload["response_format"] = {"type": "json_object"}
 
-    async with httpx.AsyncClient(timeout=90) as client:
-        resp = await client.post(
-            f"{cfg['base_url']}/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json=payload,
-        )
+    try:
+        async with httpx.AsyncClient(timeout=90) as client:
+            resp = await client.post(
+                f"{cfg['base_url']}/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json=payload,
+            )
+    except httpx.TimeoutException as e:
+        raise LLMError(provider, "timeout", repr(e)) from e
+    except httpx.HTTPError as e:
+        raise LLMError(provider, "network", repr(e)) from e
     if resp.status_code != 200:
-        raise LLMError(f"{provider}: HTTP {resp.status_code} — {resp.text[:200]}")
+        raise LLMError(provider, f"http_{resp.status_code}", resp.text[:200])
 
     try:
         choice = resp.json()["choices"][0]
         content = choice["message"]["content"]
     except (ValueError, KeyError, IndexError, TypeError) as e:
-        raise LLMError(f"{provider}: gözlənilməz cavab formatı — {e}")
+        raise LLMError(provider, "bad_answer", repr(e)) from e
     if not content:
-        raise LLMError(f"{provider}: boş cavab")
+        raise LLMError(provider, "empty_answer")
     return LLMResult(
         content=content, provider=provider, model=model, truncated=choice.get("finish_reason") == "length"
     )
@@ -110,9 +119,9 @@ async def call_llm(
         result = await _call_provider(primary, messages, max_tokens, temperature, json_mode)
         logger.info("LLM cavabı: provider=%s model=%s", result.provider, result.model)
         return result
-    except (LLMError, httpx.HTTPError) as e:
-        reason = str(e)
-        logger.warning("Primary provider '%s' uğursuz oldu: %s — fallback: %s", primary, reason, fallback)
+    except LLMError as e:
+        reason = e.code
+        logger.warning("Primary provider '%s' uğursuz oldu: %s — fallback: %s", primary, e, fallback)
 
     result = await _call_provider(fallback, messages, max_tokens, temperature, json_mode)
     result.fallback_reason = reason

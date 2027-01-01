@@ -50,7 +50,10 @@ async def note_fallback(
     if llm is not None and llm.fallback_reason:
         await emit(
             session, trip_id, "system", round_, "info",
-            msg(lang, "fallback", agent=agent.capitalize(), model=llm.model, reason=llm.fallback_reason[:150]),
+            msg(
+                lang, "fallback", agent=agent.capitalize(), model=llm.model,
+                reason=prompts.fallback_reason(lang, llm.fallback_reason),
+            ),
         )
 
 

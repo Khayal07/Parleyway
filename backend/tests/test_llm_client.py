@@ -106,3 +106,26 @@ async def test_cut_off_answer_is_flagged(provider):
     _, answers = provider
     answers["api.openai.com"] = ok('{"days": [', finish="length")
     assert (await call_llm(MESSAGES)).truncated is True
+
+
+@pytest.mark.parametrize("lang", ["en", "az"])
+async def test_provider_error_text_never_reaches_the_chat(provider, session, lang):
+    """The agent chat is public through a share link; provider errors can quote part of the API key."""
+    from sqlalchemy import select
+
+    from app.models import AgentMessage
+    from app.orchestrator import note_fallback
+
+    from .test_orchestrator import make_trip
+
+    _, answers = provider
+    answers["api.openai.com"] = httpx.Response(
+        401, json={"error": {"message": "Incorrect API key provided: sk-proj-abc***wxyz. org-12345"}}
+    )
+    trip = make_trip()
+    session.add(trip)
+    await session.commit()
+    await note_fallback(session, trip.id, "budget", 1, await call_llm(MESSAGES), lang)
+    shown = (await session.scalars(select(AgentMessage.content))).one()
+    assert "401" in shown
+    assert not any(part in shown for part in ("sk-", "org-", "Incorrect", "{"))

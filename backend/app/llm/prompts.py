@@ -162,7 +162,10 @@ MESSAGES = {
         "logistics_day_part": "day {day}: ~{hours}h",
         "logistics_reason": "day {day} does not fit the schedule (~{hours}h of activities and travel) — need an alternative closer to the other places",
         "max_rounds": "Maximum negotiation rounds reached — continuing with the best available plan.",
-        "fallback": "{agent} Agent switched to the OpenRouter fallback model ({model}). Reason: {reason}",
+        "fallback": "{agent} Agent switched to the backup model ({model}). Reason: {reason}.",
+        "llm_http": "the main model answered with error {status}",
+        "llm_timeout": "the main model took too long",
+        "llm_other": "the main model did not give a usable answer",
         "stopped": "Planning stopped: {error}",
         "stopped_generic": "Planning stopped due to an unexpected error. Please try again.",
         "planner_template": "The final route is ready: {days} days, total cost ~{total} {cur}. All days approved for budget and logistics.",
@@ -195,7 +198,10 @@ MESSAGES = {
         "logistics_day_part": "gün {day}: ~{hours} saat",
         "logistics_reason": "gün {day} cədvələ sığmır (~{hours} saat aktivlik+yol) — digər yerlərə daha yaxın alternativ lazımdır",
         "max_rounds": "Maksimum danışıq raundu keçildi — mövcud ən yaxşı variantla davam edilir.",
-        "fallback": "{agent} Agent OpenRouter fallback modelinə keçdi ({model}). Səbəb: {reason}",
+        "fallback": "{agent} Agent ehtiyat modelə keçdi ({model}). Səbəb: {reason}.",
+        "llm_http": "əsas model {status} xətası qaytardı",
+        "llm_timeout": "əsas model vaxtında cavab vermədi",
+        "llm_other": "əsas model yararlı cavab vermədi",
         "stopped": "Planlaşdırma dayandı: {error}",
         "stopped_generic": "Gözlənilməz xəta səbəbindən planlaşdırma dayandı. Zəhmət olmasa yenidən cəhd edin.",
         "planner_template": "Yekun marşrut hazırdır: {days} gün, ümumi xərc ~{total} {cur}. Bütün günlər büdcə və logistika baxımından təsdiqlənib.",
@@ -220,3 +226,10 @@ MESSAGES = {
 def msg(lang: str, key: str, **kwargs) -> str:
     table = MESSAGES.get(lang, MESSAGES["en"])
     return table[key].format(**kwargs)
+
+
+def fallback_reason(lang: str, code: str) -> str:
+    """LLMError code → words. The provider's raw error text never reaches the chat."""
+    if code.startswith("http_"):
+        return msg(lang, "llm_http", status=code.removeprefix("http_"))
+    return msg(lang, "llm_timeout" if code == "timeout" else "llm_other")
