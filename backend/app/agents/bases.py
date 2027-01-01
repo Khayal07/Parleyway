@@ -86,6 +86,10 @@ def centroid(points: list[tuple[float, float]]) -> tuple[float, float] | None:
     return (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points))
 
 
+def _nearer(point: tuple[float, float], centres: list[tuple[float, float]]) -> int:
+    return 0 if haversine_km(point, centres[0]) <= haversine_km(point, centres[1]) else 1
+
+
 def two_means(points: list[tuple[float, float]]) -> tuple[list[tuple[float, float]], list[int]]:
     """Deterministic 2-means: starts from the two points farthest apart."""
     best, seeds = -1.0, (0, 1)
@@ -97,7 +101,7 @@ def two_means(points: list[tuple[float, float]]) -> tuple[list[tuple[float, floa
     centres = [points[seeds[0]], points[seeds[1]]]
     labels: list[int] = []
     for _ in range(KMEANS_ITERS):
-        new = [0 if haversine_km(p, centres[0]) <= haversine_km(p, centres[1]) else 1 for p in points]
+        new = [_nearer(p, centres) for p in points]
         if new == labels:
             break
         labels = new
@@ -110,6 +114,33 @@ def two_means(points: list[tuple[float, float]]) -> tuple[list[tuple[float, floa
 
 def _day_points(day: dict) -> list[tuple[float, float]]:
     return [c for c in (_coords(i) for i in day["items"]) if c]
+
+
+def _cluster_of(day: dict, centres: list[tuple[float, float]]) -> int | None:
+    """The cluster most of the day's stops belong to; None for a day without located stops."""
+    points = _day_points(day)
+    if not points:
+        return None
+    votes = [_nearer(p, centres) for p in points]
+    if votes.count(0) == votes.count(1):
+        return _nearer(centroid(points), centres)
+    return 0 if votes.count(0) > votes.count(1) else 1
+
+
+def _two_stays(days: list[dict], labels: list[int | None], first: int) -> tuple[list[dict], list[dict]] | None:
+    """Days of the `first` cluster, then the others; None when two hotels would not be worth it."""
+    groups: tuple[list[dict], list[dict]] = ([], [])
+    for d, label in zip(days, labels):
+        if label is None:
+            # No stops: an empty last day (early flight) stays last, the others join the first hotel
+            label = 1 - first if d is days[-1] else first
+        groups[0 if label == first else 1].append(d)
+    # Two nights somewhere for a single day of sights is not worth packing
+    if any(sum(1 for d in group if _day_points(d)) < MIN_NIGHTS for group in groups):
+        return None
+    # The first hotel covers every night until the second one's first morning
+    nights = len(groups[0])
+    return groups if nights >= MIN_NIGHTS and len(days) - 1 - nights >= MIN_NIGHTS else None
 
 
 def plan_bases(
@@ -130,47 +161,18 @@ def plan_bases(
     if haversine_km(centres[0], centres[1]) <= SPLIT_MIN_KM:
         return days, single
 
-    # Each day joins the cluster most of its stops belong to
-    labels: list[int | None] = []
-    for d in days:
-        pts = _day_points(d)
-        if not pts:
-            labels.append(None)
-            continue
-        votes = [0, 0]
-        for p in pts:
-            votes[0 if haversine_km(p, centres[0]) <= haversine_km(p, centres[1]) else 1] += 1
-        if votes[0] != votes[1]:
-            labels.append(0 if votes[0] > votes[1] else 1)
-        else:
-            c = centroid(pts)
-            labels.append(0 if haversine_km(c, centres[0]) <= haversine_km(c, centres[1]) else 1)
-
-    counts = [labels.count(0), labels.count(1)]
+    labels = [_cluster_of(d, centres) for d in days]
     if airport is not None:
         # The base nearer the airport preferably goes last: the departure day is easier from there
-        ap = (airport["lat"], airport["lon"])
-        preferred = 1 if haversine_km(centres[0], ap) < haversine_km(centres[1], ap) else 0
+        preferred = 1 - _nearer((airport["lat"], airport["lon"]), centres)
     else:
-        preferred = 0 if counts[0] >= counts[1] else 1
-
-    for first in (preferred, 1 - preferred):
-        groups: tuple[list[dict], list[dict]] = ([], [])
-        for d, label in zip(days, labels):
-            if label is None:
-                # No stops: an empty last day (early flight) stays last, the others join base A
-                label = 1 - first if d is days[-1] else first
-            groups[0 if label == first else 1].append(d)
-        first_days, second_days = groups
-        k_a = len(first_days)
-        # Two nights somewhere for a single day of sights is not worth packing
-        worth_it = all(sum(1 for d in group if _day_points(d)) >= MIN_NIGHTS for group in groups)
-        # A sleeps every night until B's first morning; B gets the rest
-        if worth_it and k_a >= MIN_NIGHTS and num_days - 1 - k_a >= MIN_NIGHTS:
-            break
-    else:
+        preferred = 0 if labels.count(0) >= labels.count(1) else 1
+    stays = _two_stays(days, labels, preferred) or _two_stays(days, labels, 1 - preferred)
+    if stays is None:
         return days, single
 
+    first_days, second_days = stays
+    k_a = len(first_days)
     ordered = [{**d, "day": n} for n, d in enumerate(first_days + second_days, start=1)]
     bases = []
     for group, start, end in ((first_days, 1, k_a), (second_days, k_a + 1, num_days)):
