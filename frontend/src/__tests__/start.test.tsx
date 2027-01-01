@@ -187,11 +187,10 @@ describe("the sample on the landing page", () => {
     click("Watch them argue");
     expect(window.location.search).toBe("?sample");
     const shown = () => screen.getByRole("log").children.length;
-    // The screen is loaded on demand: its clock may start a moment after it can be seen
-    await waitFor(() => {
-      act(() => void vi.advanceTimersByTime(700));
-      expect(shown()).toBeGreaterThan(1);
-    });
+    await waitFor(() => expect(shown()).toBe(1));
+    await act(async () => {}); // the screen can be seen a moment before its clock runs
+    act(() => void vi.advanceTimersByTime(700));
+    expect(shown()).toBeGreaterThan(1);
     click("Pause");
     const before = shown();
     act(() => void vi.advanceTimersByTime(60_000));

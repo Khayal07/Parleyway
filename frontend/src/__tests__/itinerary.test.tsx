@@ -156,6 +156,7 @@ test("moving is explained in the language of the page", async () => {
   fakeApi(() => reply(trip("rome", "Rome")));
   render(<App />);
   await waitFor(() => expect(document.querySelector(".trip-screen")).toBeTruthy());
+  await act(async () => {}); // the explanation is added a moment after the list
   const handle = document.querySelector<HTMLElement>("[aria-roledescription=sortable]")!;
   expect(document.getElementById(handle.getAttribute("aria-describedby")!)!.textContent).toContain("boşluq");
   fireEvent.keyDown(handle, { code: "Space" });
