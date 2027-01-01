@@ -1,202 +1,153 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import L from "leaflet";
-import { useState } from "react";
 import { beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
-import MissionControl from "../components/MissionControl";
-import { mapPadding } from "../lib/mapPadding";
-import type { Phase } from "../streamState";
-import type { Itinerary } from "../types";
-import { fakeApi, item, mapSize, message, plan, reply, trip } from "./helpers";
+import FlatMap from "../components/map/FlatMap";
+import Scene from "../components/map/Scene";
+import type { CitySceneProps, ScenePlace, SceneProps } from "../scene/types";
+import { mapSize } from "./helpers";
 
 // A route about 10 km wide
-const stops = [
-  item("West", { lat: 41.9, lon: 12.45 }),
-  item("Middle", { lat: 41.88, lon: 12.5 }),
-  item("East", { lat: 41.86, lon: 12.55 }),
-];
-const rome: Itinerary = { ...plan(...stops), days: [...plan(...stops).days, { day: 2, date: "2027-02-02", items: [item("Day two A"), item("Day two B", { lat: 41.91 })] }] };
-
-function Screen({ phase = "done", readOnly = false }: { phase?: Phase; readOnly?: boolean }) {
-  const [day, setDay] = useState(0);
-  return (
-    <MissionControl
-      trip={trip("rome", "Rome")}
-      phase={phase}
-      status={phase}
-      messages={phase === "done" ? [] : [message(1, { agent: "interest", role: "proposal", payload: { days: rome.days } })]}
-      itinerary={phase === "done" ? rome : null}
-      cityCenter={[41.9, 12.5]}
-      selectedDay={day}
-      onSelectDay={setDay}
-      onItineraryChange={() => {}}
-      onError={() => {}}
-      onSuccess={() => {}}
-      readOnly={readOnly}
-    />
-  );
-}
-
-let fit: MockInstance<L.Map["fitBounds"]>;
-const map = () => fit.mock.contexts.at(-1) as L.Map;
-const click = (name: string) => fireEvent.click(screen.getAllByText(name)[0]);
-const slider = () => screen.getByRole("slider", { name: "Drag to fly the route" });
-
-beforeEach(() => {
-  fakeApi(() => reply(rome));
-  fit = vi.spyOn(L.Map.prototype, "fitBounds");
+const at: [number, number][] = [[41.9, 12.45], [41.88, 12.5], [41.86, 12.55]];
+const place = (id: string, n: number, extra: Partial<ScenePlace> = {}): ScenePlace => ({
+  id, at: at[n], name: id, kind: "stop", state: "normal", height: 0.5, label: [id], ...extra,
 });
+const props: SceneProps = {
+  city: [41.9, 12.5],
+  places: [place("West", 0), place("Middle", 1), place("East", 2)],
+  legs: [{ id: "a", from: at[0], to: at[1], kind: "walk", state: "normal" }],
+  walker: null,
+  view: { kind: "all", points: at },
+  sun: { alt: 40, az: 180 },
+  padding: { top: 200, right: 400, bottom: 100, left: 0 },
+  avoid: () => [],
+  motion: true,
+};
 
-test("the route fits the screen when the map tab is opened on a phone", () => {
-  mapSize(343, 520);
-  render(<Screen phase="streaming" />);
-  click("Map");
-  const route = L.latLngBounds(stops.map((s) => [s.lat!, s.lon!]));
-  expect(map().getSize().x).toBe(343);
-  expect(map().getBounds().contains(route)).toBe(true);
-  expect(map().getZoom()).toBeLessThan(13);
-});
+describe("the flat map", () => {
+  let fit: MockInstance<L.Map["fitBounds"]>;
+  beforeEach(() => {
+    mapSize(1200, 800);
+    fit = vi.spyOn(L.Map.prototype, "fitBounds");
+  });
+  const map = () => fit.mock.contexts.at(-1) as L.Map;
 
-describe("the camera", () => {
-  const right = () => (fit.mock.lastCall![1]!.paddingBottomRight as [number, number])[0];
-
-  test("keeps the route beside the open drawer and uses the whole map without it", () => {
-    mapSize(905, 700);
-    render(<Screen />);
-    expect(right()).toBeGreaterThan(420);
-    const before = fit.mock.calls.length;
-    click("✕ Close");
-    expect(fit.mock.calls.length).toBe(before + 1);
-    expect(right()).toBeLessThan(100);
+  test("shows the whole route beside the panels", () => {
+    render(<FlatMap {...props} />);
+    expect(map().getBounds().contains(L.latLngBounds(at))).toBe(true);
+    expect(fit.mock.lastCall![1]).toMatchObject({ paddingTopLeft: [40, 248], paddingBottomRight: [440, 124] });
   });
 
-  test.each(["wheel", "dblClick", "touchMove"] as const)("stays where the user put it (%s)", (gesture) => {
-    mapSize(905, 700);
-    render(<Screen />);
+  test("uses the whole screen when the panels leave too little", () => {
+    render(<FlatMap {...props} padding={{ top: 400, right: 0, bottom: 380, left: 0 }} />);
+    expect(fit.mock.lastCall![1]).toMatchObject({ paddingTopLeft: [40, 48], paddingBottomRight: [40, 24] });
+  });
+
+  test.each(["wheel", "dblClick", "touchMove"] as const)("stays where the user put it (%s), until another view is asked for", (gesture) => {
+    const { rerender } = render(<FlatMap {...props} />);
     fireEvent[gesture](document.querySelector(".leaflet-container")!);
     fit.mockClear();
-    click("✕ Close");
+    rerender(<FlatMap {...props} padding={{ ...props.padding, right: 0 }} />);
     expect(fit).not.toHaveBeenCalled();
-    click("Day 2");
+    rerender(<FlatMap {...props} view={{ kind: "place", at: at[1] }} />);
     expect(fit).toHaveBeenCalledTimes(1);
   });
 
-  test("goes to a day that is chosen after a stop was shown on the map", () => {
-    mapSize(905, 700);
-    render(<Screen />);
-    fireEvent.click(screen.getByText("West").closest("li")!);
-    fit.mockClear();
-    click("Day 2");
-    expect(fit).toHaveBeenCalledTimes(1);
+  test("leaving it in the middle of a zoom is not an error", async () => {
+    const { rerender, unmount } = render(<FlatMap {...props} />);
+    rerender(<FlatMap {...props} view={{ kind: "place", at: at[1] }} />);
+    const zooming = map() as unknown as { _animatingZoom: boolean; _onZoomTransitionEnd: () => void };
+    await waitFor(() => expect(zooming._animatingZoom).toBe(true));
+    unmount();
+    expect(() => zooming._onZoomTransitionEnd()).not.toThrow(); // what Leaflet's timer does a moment later
+  });
+
+  test("names every pin, keeps it while nothing about it changes, and answers a click", () => {
+    const icons = vi.spyOn(L.Marker.prototype, "setIcon");
+    const onPick = vi.fn();
+    const { rerender } = render(<FlatMap {...props} onPick={onPick} />);
+    const pins = [...document.querySelectorAll<HTMLElement>(".leaflet-marker-icon")];
+    expect(pins.map((m) => m.getAttribute("aria-label"))).toEqual(["West", "Middle", "East"]);
+    rerender(<FlatMap {...props} places={props.places.map((p) => ({ ...p }))} onPick={onPick} />);
+    expect(icons).not.toHaveBeenCalled();
+    fireEvent.click(pins[1]);
+    expect(onPick).toHaveBeenCalledWith("Middle");
+  });
+
+  test("writes the name of a place as text, never as HTML", () => {
+    render(<FlatMap {...props} places={[place("x", 0, { label: ["<img src=x onerror=alert(1)>"] })]} />);
+    expect(document.querySelector(".flat-pin img")).toBeNull();
+    expect(document.querySelector(".flat-pin")!.textContent).toContain("<img");
+  });
+
+  test("names OpenStreetMap", () => {
+    render(<FlatMap {...props} />);
+    expect(screen.getByText("OpenStreetMap").getAttribute("href")).toContain("openstreetmap.org/copyright");
   });
 });
 
-test("leaving the trip in the middle of a zoom is not an error", async () => {
-  mapSize(905, 700);
-  const { unmount } = render(<Screen />);
-  click("Day 2");
-  const zooming = map() as unknown as { _animatingZoom: boolean; _onZoomTransitionEnd: () => void };
-  await waitFor(() => expect(zooming._animatingZoom).toBe(true));
-  unmount();
-  expect(() => zooming._onZoomTransitionEnd()).not.toThrow(); // what Leaflet's timer does a moment later
-});
+// The 3D city itself needs a graphics card; here only what happens around it
+let city: CitySceneProps | null = null;
+vi.mock("../scene/CityScene", () => ({
+  default: (p: CitySceneProps) => {
+    city = p;
+    return <div>3D city</div>;
+  },
+}));
 
-describe("the padding around what covers the map", () => {
-  const none = { right: 0, bottom: 0, top: 0, panels: { width: 0, height: 0 } };
-  const panels = { width: 220, height: 230 };
+describe("the choice of the map", () => {
+  beforeEach(() => {
+    city = null;
+    sessionStorage.clear();
+    vi.resetModules();
+  });
+  const webgl = (there: boolean) =>
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue((there ? { getExtension: () => null } : null) as never);
+  const fresh = async () => (await import("../components/map/Scene")).default;
 
-  test("is only some air when nothing does", () => {
-    expect(mapPadding({ x: 900, y: 700 }, none)).toEqual({ paddingTopLeft: [40, 40], paddingBottomRight: [40, 40] });
+  test("without WebGL it is the flat one", async () => {
+    webgl(false);
+    const Fresh = await fresh();
+    render(<Fresh {...props} />);
+    await waitFor(() => expect(document.querySelector(".flat-map")).toBeTruthy());
+    expect(city).toBeNull();
   });
 
-  test("leaves out the drawer, the budget panels and the timeline on a wide screen", () => {
-    expect(mapPadding({ x: 905, y: 740 }, { right: 420, bottom: 130, top: 46, panels })).toEqual({
-      paddingTopLeft: [260, 86],
-      paddingBottomRight: [460, 170],
-    });
+  test("with a data saver too", async () => {
+    webgl(true);
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { connection: { saveData: true } }));
+    const Fresh = await fresh();
+    render(<Fresh {...props} />);
+    await waitFor(() => expect(document.querySelector(".flat-map")).toBeTruthy());
   });
 
-  test("goes under the budget panels when there is no room beside them", () => {
-    expect(mapPadding({ x: 800, y: 740 }, { right: 420, bottom: 130, top: 46, panels })).toEqual({
-      paddingTopLeft: [40, 270],
-      paddingBottomRight: [460, 170],
-    });
+  test("a device that is too slow changes to the flat one and is not tried again", async () => {
+    webgl(true);
+    const Fresh = await fresh();
+    const { unmount } = render(<Fresh {...props} />);
+    await screen.findByText("3D city");
+    city!.onFail("slow");
+    await waitFor(() => expect(document.querySelector(".flat-map")).toBeTruthy());
+    unmount();
+    city = null;
+    render(<Fresh {...props} />);
+    await waitFor(() => expect(document.querySelector(".flat-map")).toBeTruthy());
+    expect(city).toBeNull();
   });
 
-  test("still goes beside the drawer on a small laptop", () => {
-    const { paddingTopLeft, paddingBottomRight } = mapPadding({ x: 632, y: 633 }, { right: 420, bottom: 130, top: 80, panels });
-    expect([paddingTopLeft, paddingBottomRight]).toEqual([[40, 270], [460, 170]]);
-  });
-
-  test("ignores the drawer on a phone, where it covers everything, but not the panels", () => {
-    const phone = { right: 420, bottom: 117, top: 80, panels: { width: 220, height: 250 } };
-    expect(mapPadding({ x: 341, y: 585 }, phone)).toEqual({ paddingTopLeft: [40, 290], paddingBottomRight: [40, 157] });
-  });
-
-  test("only keeps clear of the day buttons on a phone too low for more", () => {
-    const phone = { right: 0, bottom: 117, top: 80, panels: { width: 220, height: 250 } };
-    expect(mapPadding({ x: 341, y: 440 }, phone).paddingTopLeft).toEqual([40, 120]);
-  });
-
-  test("never leaves less than nothing", () => {
-    expect(mapPadding({ x: 200, y: 200 }, { right: 420, bottom: 130, top: 46, panels })).toEqual(
-      mapPadding({ x: 200, y: 200 }, none),
-    );
-  });
-});
-
-describe("the timeline", () => {
-  const value = () => slider().getAttribute("aria-valuetext");
-  const press = (key: string) => fireEvent.keyDown(slider(), { key });
-
-  test("moves with the keyboard", () => {
-    mapSize(905, 700);
-    render(<Screen />);
-    expect(slider().tabIndex).toBe(0);
-    press("ArrowRight");
-    expect(value()).toBe("Middle");
-    press("End");
-    expect(value()).toBe("Day two B");
-    press("ArrowRight");
-    expect(value()).toBe("Day two B");
-    press("ArrowLeft");
-    press("Home");
-    expect(value()).toBe("West");
-  });
-
-  test("follows the last place when its tab is opened on a phone", async () => {
-    const resized: (() => void)[] = [];
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(private callback: () => void) {}
-        observe(el: Element) {
-          if (el.contains(slider())) resized.push(this.callback);
-        }
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    mapSize(343, 520);
-    render(<Screen phase="streaming" />);
-    click("Map");
-    act(() => resized.forEach((callback) => callback()));
-    await waitFor(() => expect(slider().style.transform).toContain("translateX(325px)"));
-  });
-
-  test("the play button stands above it in one column, so they cannot overlap", () => {
-    render(<Screen />);
-    const play = screen.getByText("Play route").closest("button")!;
-    const column = play.parentElement!;
-    expect(column.contains(slider())).toBe(true);
-    expect(column.className).toContain("flex-col");
+  test("tiles that do not load say nothing about the device", async () => {
+    webgl(true);
+    const Fresh = await fresh();
+    const { unmount } = render(<Fresh {...props} />);
+    await screen.findByText("3D city");
+    city!.onFail("tiles");
+    await waitFor(() => expect(document.querySelector(".flat-map")).toBeTruthy());
+    unmount();
+    render(<Fresh {...props} />);
+    await screen.findByText("3D city");
   });
 });
 
-test("every pin is named for a screen reader and keeps its element when the map is drawn again", () => {
-  const icons = vi.spyOn(L.Marker.prototype, "setIcon");
-  render(<Screen />);
-  const names = [...document.querySelectorAll(".leaflet-marker-icon")].map((m) => m.getAttribute("aria-label"));
-  expect(names).toEqual(["West", "Middle", "East", "Day two A", "Day two B"]);
-  click("Play route");
-  expect(icons).not.toHaveBeenCalled();
+test("the landing page shows a picture instead of a flat map", async () => {
+  render(<Scene {...props} instead={<p>picture</p>} />);
+  expect(await screen.findByText("picture")).toBeTruthy();
 });
