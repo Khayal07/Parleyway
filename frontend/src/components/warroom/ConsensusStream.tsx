@@ -25,6 +25,7 @@ export default function ConsensusStream({ messages, phase }: Props) {
   const [typedUpTo, setTypedUpTo] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
+  const lastTopRef = useRef(0);
 
   const pendingIds = useMemo(
     () => messages.filter((m) => m.live && m.id > typedUpTo).map((m) => m.id),
@@ -43,28 +44,26 @@ export default function ConsensusStream({ messages, phase }: Props) {
 
   const activeId = !reduced && pendingIds.length > 0 ? pendingIds[0] : null;
 
-  // Autoscroll: typing boyu rAF ilə; istifadəçi yuxarı sürüşübsə toxunma
+  // The chat follows its last line until the user scrolls up. Only a move up counts: when the text
+  // grows before the scroll event arrives, the view is far from the end without anyone scrolling.
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (atEnd || el.scrollTop < lastTopRef.current) stickRef.current = atEnd;
+    lastTopRef.current = el.scrollTop;
   };
 
+  // Typed letters, new messages, the final stamp and the phone's tabs all change a size
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (activeId == null) {
+    const el = scrollRef.current!;
+    const observer = new ResizeObserver(() => {
       if (stickRef.current) el.scrollTop = el.scrollHeight;
-      return;
-    }
-    let raf = 0;
-    const loop = () => {
-      if (stickRef.current) el.scrollTop = el.scrollHeight;
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [activeId, messages.length]);
+    });
+    observer.observe(el);
+    observer.observe(el.firstElementChild!);
+    return () => observer.disconnect();
+  }, []);
 
   const planning = phase === "streaming";
   const status = { streaming: t.statusActive, waiting: t.statusWaiting, done: t.statusIdle, failed: t.statusFailed };

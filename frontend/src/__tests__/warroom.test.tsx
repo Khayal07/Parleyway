@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import ConflictBadge from "../components/warroom/ConflictBadge";
 import ConsensusStream from "../components/warroom/ConsensusStream";
@@ -58,5 +58,66 @@ describe("the chat for a screen reader", () => {
     render(<ConsensusStream messages={[message(1, { content: "start" })]} phase="done" />);
     expect(screen.getByRole("log").textContent).toBe("System: startMISSION COMPLETE");
     expect(screen.getAllByText("start")[0].closest("[aria-hidden=true]")).toBeTruthy();
+  });
+});
+
+describe("the chat's scroll position", () => {
+  // jsdom has no layout: the box is 100 high and the text as high as the test says
+  function chat() {
+    let resized = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    render(<ConsensusStream messages={[message(1, { content: "start" })]} phase="streaming" />);
+    const box = screen.getByRole("log").nextElementSibling as HTMLElement;
+    let height = 100;
+    let top = 0;
+    Object.defineProperties(box, {
+      clientHeight: { get: () => 100 },
+      scrollHeight: { get: () => height },
+      scrollTop: { get: () => top, set: (to: number) => (top = Math.max(0, Math.min(to, height - 100))) },
+    });
+    return {
+      box,
+      grow: (to: number) => {
+        height = to;
+      },
+      layout: () => resized(),
+    };
+  }
+
+  test("stays at the end when the text grows before the scroll event arrives", () => {
+    const { box, grow, layout } = chat();
+    grow(300);
+    layout();
+    expect(box.scrollTop).toBe(200);
+    grow(500);
+    fireEvent.scroll(box); // it belongs to the move to 200
+    layout();
+    expect(box.scrollTop).toBe(400);
+  });
+
+  test("is left alone after the user scrolls up, until they are back at the end", () => {
+    const { box, grow, layout } = chat();
+    grow(500);
+    layout();
+    fireEvent.scroll(box);
+    box.scrollTop = 150;
+    fireEvent.scroll(box);
+    grow(700);
+    layout();
+    expect(box.scrollTop).toBe(150);
+    box.scrollTop = 600;
+    fireEvent.scroll(box);
+    grow(900);
+    layout();
+    expect(box.scrollTop).toBe(800);
   });
 });
