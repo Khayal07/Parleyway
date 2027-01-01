@@ -23,7 +23,7 @@ def provider(monkeypatch):
     async def post(self, url, *, headers, json):
         host = httpx.URL(url).host
         sent.append((host, json))
-        answer = answers[host]
+        answer = answers[host].pop(0) if isinstance(answers[host], list) else answers[host]
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -35,6 +35,7 @@ def provider(monkeypatch):
     monkeypatch.setattr(settings, "openai_model", "gpt-6-luna")
     monkeypatch.setattr(settings, "openai_reasoning_effort", "none")
     monkeypatch.setattr(client, "_primary_paused_until", 0.0)
+    monkeypatch.setattr(client, "BUSY_WAIT_S", 0)
     return sent, answers
 
 
@@ -159,3 +160,16 @@ async def test_api_key_is_not_written_to_the_log(provider, caplog):
     answers["api.openai.com"] = httpx.LocalProtocolError("Illegal header value b'Bearer sk-proj-secret'")
     await call_llm(MESSAGES)
     assert "sk-proj" not in caplog.text
+
+
+@pytest.mark.parametrize("status, calls", [(429, 2), (503, 2), (401, 1)])
+async def test_busy_backup_gets_a_second_chance(provider, status, calls):
+    sent, answers = provider
+    answers["api.openai.com"] = httpx.Response(401, text="expired")
+    answers["openrouter.ai"] = [httpx.Response(status, text="no"), ok()]
+    if calls == 2:
+        assert (await call_llm(MESSAGES)).provider == "openrouter"
+    else:
+        with pytest.raises(LLMError):
+            await call_llm(MESSAGES)
+    assert [host for host, _ in sent].count("openrouter.ai") == calls

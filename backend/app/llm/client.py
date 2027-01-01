@@ -1,5 +1,6 @@
 """Mərkəzi LLM client: əsas provider OpenAI, xəta olduqda avtomatik OpenRouter fallback."""
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass
@@ -33,6 +34,10 @@ REASONING_TOKEN_ROOM = 2000
 # provider in every step would use up the time limit of the whole run
 PRIMARY_PAUSE_S = 120
 _primary_paused_until = 0.0
+
+# Free backup models are often busy for a moment; nobody is left to ask after them
+BUSY_CODES = ("http_429", "http_502", "http_503")
+BUSY_WAIT_S = 3
 
 # Models that take `temperature` and know nothing about `reasoning_effort`
 _CLASSIC_MODELS = ("gpt-4o", "gpt-4.1")
@@ -143,7 +148,13 @@ async def call_llm(
             if reason == "timeout" and _api_key(fallback):
                 _primary_paused_until = time.monotonic() + PRIMARY_PAUSE_S
 
-    result = await _call_provider(fallback, *args)
+    try:
+        result = await _call_provider(fallback, *args)
+    except LLMError as e:
+        if e.code not in BUSY_CODES:
+            raise
+        await asyncio.sleep(BUSY_WAIT_S)
+        result = await _call_provider(fallback, *args)
     result.fallback_reason = reason
     logger.info("LLM cavabı (fallback): provider=%s model=%s", result.provider, result.model)
     return result
