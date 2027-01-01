@@ -1,6 +1,7 @@
 """Mərkəzi LLM client: əsas provider OpenAI, xəta olduqda avtomatik OpenRouter fallback."""
 
 import logging
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -27,6 +28,11 @@ PROVIDERS = {
 # Reasoning tokens count against the output limit. A limit sized for the visible answer alone
 # would be used up by the reasoning, and the answer would come back empty.
 REASONING_TOKEN_ROOM = 2000
+
+# After a timeout the next calls go straight to the backup for a while: waiting for the same slow
+# provider in every step would use up the time limit of the whole run
+PRIMARY_PAUSE_S = 120
+_primary_paused_until = 0.0
 
 # Models that take `temperature` and know nothing about `reasoning_effort`
 _CLASSIC_MODELS = ("gpt-4o", "gpt-4.1")
@@ -66,12 +72,17 @@ def _limits(provider: str, model: str, max_tokens: int, temperature: float) -> d
     return {"max_completion_tokens": max_tokens + room, "reasoning_effort": effort}
 
 
+def _api_key(provider: str) -> str | None:
+    key = PROVIDERS[provider]["api_key"]()
+    return key if key and not key.startswith("sk-...") else None
+
+
 async def _call_provider(
-    provider: str, messages: list[dict], max_tokens: int, temperature: float, json_mode: bool
+    provider: str, messages: list[dict], max_tokens: int, temperature: float, json_mode: bool, timeout: float
 ) -> LLMResult:
     cfg = PROVIDERS[provider]
-    api_key = cfg["api_key"]()
-    if not api_key or api_key.startswith("sk-..."):
+    api_key = _api_key(provider)
+    if api_key is None:
         raise LLMError(provider, "no_key")
 
     model = cfg["model"]()
@@ -80,16 +91,17 @@ async def _call_provider(
         payload["response_format"] = {"type": "json_object"}
 
     try:
-        async with httpx.AsyncClient(timeout=90) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(
                 f"{cfg['base_url']}/chat/completions",
                 headers={"Authorization": f"Bearer {api_key}"},
                 json=payload,
             )
     except httpx.TimeoutException as e:
-        raise LLMError(provider, "timeout", repr(e)) from e
+        raise LLMError(provider, "timeout", type(e).__name__) from e
     except httpx.HTTPError as e:
-        raise LLMError(provider, "network", repr(e)) from e
+        # Only the type: httpx quotes a malformed Authorization header, key included, in its message
+        raise LLMError(provider, "network", type(e).__name__) from None
     if resp.status_code != 200:
         raise LLMError(provider, f"http_{resp.status_code}", resp.text[:200])
 
@@ -110,20 +122,28 @@ async def call_llm(
     max_tokens: int = 800,
     temperature: float = 0.7,
     json_mode: bool = True,
+    timeout: float = 60,
 ) -> LLMResult:
     """Əsas provider ilə çağırır; uğursuz olarsa fallback-ə keçir və səbəbi qeyd edir."""
+    global _primary_paused_until
     primary = settings.primary_provider
     fallback = "openrouter" if primary == "openai" else "openai"
+    args = (messages, max_tokens, temperature, json_mode, timeout)
 
-    try:
-        result = await _call_provider(primary, messages, max_tokens, temperature, json_mode)
-        logger.info("LLM cavabı: provider=%s model=%s", result.provider, result.model)
-        return result
-    except LLMError as e:
-        reason = e.code
-        logger.warning("Primary provider '%s' uğursuz oldu: %s — fallback: %s", primary, e, fallback)
+    if time.monotonic() < _primary_paused_until:
+        reason = "timeout"
+    else:
+        try:
+            result = await _call_provider(primary, *args)
+            logger.info("LLM cavabı: provider=%s model=%s", result.provider, result.model)
+            return result
+        except LLMError as e:
+            reason = e.code
+            logger.warning("Primary provider '%s' uğursuz oldu: %s — fallback: %s", primary, e, fallback)
+            if reason == "timeout" and _api_key(fallback):
+                _primary_paused_until = time.monotonic() + PRIMARY_PAUSE_S
 
-    result = await _call_provider(fallback, messages, max_tokens, temperature, json_mode)
+    result = await _call_provider(fallback, *args)
     result.fallback_reason = reason
     logger.info("LLM cavabı (fallback): provider=%s model=%s", result.provider, result.model)
     return result

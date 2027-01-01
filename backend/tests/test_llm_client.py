@@ -34,6 +34,7 @@ def provider(monkeypatch):
     monkeypatch.setattr(settings, "primary_provider", "openai")
     monkeypatch.setattr(settings, "openai_model", "gpt-6-luna")
     monkeypatch.setattr(settings, "openai_reasoning_effort", "none")
+    monkeypatch.setattr(client, "_primary_paused_until", 0.0)
     return sent, answers
 
 
@@ -129,3 +130,32 @@ async def test_provider_error_text_never_reaches_the_chat(provider, session, lan
     shown = (await session.scalars(select(AgentMessage.content))).one()
     assert "401" in shown
     assert not any(part in shown for part in ("sk-", "org-", "Incorrect", "{"))
+
+
+async def test_after_a_timeout_the_slow_provider_is_left_alone_for_a_while(provider, monkeypatch):
+    sent, answers = provider
+    answers["api.openai.com"] = httpx.ReadTimeout("slow")
+    for _ in range(3):
+        assert (await call_llm(MESSAGES)).fallback_reason == "timeout"
+    assert [host for host, _ in sent].count("api.openai.com") == 1
+
+    monkeypatch.setattr(client, "_primary_paused_until", 0.0)  # the pause is over
+    answers["api.openai.com"] = ok()
+    assert (await call_llm(MESSAGES)).provider == "openai"
+
+
+async def test_without_a_backup_the_slow_provider_is_tried_again(provider, monkeypatch):
+    sent, answers = provider
+    monkeypatch.setattr(settings, "openrouter_api_key", "")
+    answers["api.openai.com"] = httpx.ReadTimeout("slow")
+    for _ in range(2):
+        with pytest.raises(LLMError):
+            await call_llm(MESSAGES)
+    assert len(sent) == 2
+
+
+async def test_api_key_is_not_written_to_the_log(provider, caplog):
+    _, answers = provider
+    answers["api.openai.com"] = httpx.LocalProtocolError("Illegal header value b'Bearer sk-proj-secret'")
+    await call_llm(MESSAGES)
+    assert "sk-proj" not in caplog.text
