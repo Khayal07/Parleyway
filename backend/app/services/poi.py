@@ -98,12 +98,13 @@ async def _fetch_category(client: httpx.AsyncClient, center: tuple[float, float]
     }
     try:
         resp = await client.get(GEOAPIFY_URL, params=params)
-        features = resp.json().get("features", []) if resp.status_code == 200 else []
         if resp.status_code != 200:
             logger.warning("Geoapify xətası (%s): HTTP %s", category, resp.status_code)
+            return []
+        features = resp.json().get("features", [])
     except (httpx.HTTPError, ValueError) as e:
         logger.warning("Geoapify xətası (%s): %s", category, e)
-        features = []
+        return []
 
     pois = _select(features)
     await _cache.set(key, pois)

@@ -76,3 +76,29 @@ async def test_geocode_near_uses_bounded_viewbox(monkeypatch):
     await geo.geocode_near("Pantheon", (41.9, 12.5))
     assert seen["params"]["bounded"] == "1"
     assert "viewbox" in seen["params"]
+
+
+@pytest.mark.parametrize("outage", [
+    httpx.Response(429, text="Too many requests"),
+    httpx.Response(200, text="<html>maintenance</html>"),
+    httpx.ReadTimeout("slow"),
+])
+async def test_outage_is_not_remembered_as_not_found(monkeypatch, outage):
+    answers = [outage, httpx.Response(200, json=[{"lat": "41.9", "lon": "12.5"}])]
+
+    def handler(request):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    patch_transport(monkeypatch, handler)
+    assert await geo.geocode("Colosseum", "Rome") is None
+    assert await geo.geocode("Colosseum", "Rome") == (41.9, 12.5)
+
+
+async def test_unknown_place_is_remembered(monkeypatch):
+    counter = patch_transport(monkeypatch, lambda r: httpx.Response(200, json=[]))
+    await geo.geocode("Nowhere", "Rome")
+    await geo.geocode("Nowhere", "Rome")
+    assert counter["requests"] == 1

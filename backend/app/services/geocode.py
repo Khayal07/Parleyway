@@ -33,11 +33,15 @@ async def _search(key: str, params: dict) -> tuple[float, float] | None:
         try:
             async with httpx.AsyncClient(timeout=15) as client:
                 resp = await client.get(NOMINATIM_URL, params=params, headers={"User-Agent": USER_AGENT})
-            results = resp.json() if resp.status_code == 200 else []
-        except httpx.HTTPError as e:
+            if resp.status_code != 200:
+                logger.warning("Geocode xətası (%s): HTTP %s", key, resp.status_code)
+                return None
+            results = resp.json()
+        except (httpx.HTTPError, ValueError) as e:
             logger.warning("Geocode xətası (%s): %s", key, e)
-            results = []
+            return None
 
+    # Only real answers are cached ("no such place" is one): an outage must not hide a place for good
     coords = (float(results[0]["lat"]), float(results[0]["lon"])) if results else None
     if coords is None:
         logger.info("Geocode tapılmadı: %s", key)

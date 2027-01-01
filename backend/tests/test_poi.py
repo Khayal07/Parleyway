@@ -165,3 +165,12 @@ async def test_request_has_proximity_bias_and_pool_limit(monkeypatch):
     await poi.fetch_pois((41.9, 12.5), ["history"])
     assert seen["params"]["bias"] == "proximity:12.5,41.9"
     assert seen["params"]["limit"] == str(poi.POOL_LIMIT)
+
+
+@pytest.mark.parametrize("outage", [httpx.Response(429, json={}), httpx.Response(200, text="<html>")])
+async def test_outage_is_not_remembered_as_empty_city(monkeypatch, outage):
+    answers = [outage, httpx.Response(200, json={"features": [feature("Pantheon")]})]
+    patch_transport(monkeypatch, lambda r: answers.pop(0))
+    assert await poi.fetch_pois((41.9, 12.5), ["history"]) == {}
+    result = await poi.fetch_pois((41.9, 12.5), ["history"])
+    assert [p["name"] for p in result["history"]] == ["Pantheon"]
