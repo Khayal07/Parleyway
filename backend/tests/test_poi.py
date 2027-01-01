@@ -1,5 +1,7 @@
 """Geoapify POI servisi: MockTransport ilə."""
 
+import asyncio
+
 import httpx
 import pytest
 
@@ -174,3 +176,19 @@ async def test_outage_is_not_remembered_as_empty_city(monkeypatch, outage):
     assert await poi.fetch_pois((41.9, 12.5), ["history"]) == {}
     result = await poi.fetch_pois((41.9, 12.5), ["history"])
     assert [p["name"] for p in result["history"]] == ["Pantheon"]
+
+
+async def test_categories_are_fetched_side_by_side_but_not_all_at_once(monkeypatch):
+    running = {"now": 0, "most": 0}
+
+    async def fake_fetch(client, center, category):
+        running["now"] += 1
+        running["most"] = max(running["most"], running["now"])
+        await asyncio.sleep(0.01)
+        running["now"] -= 1
+        return [{"name": category, "lat": 41.9, "lon": 12.5}]
+
+    monkeypatch.setattr(poi, "_fetch_category", fake_fetch)
+    result = await poi.fetch_pois((41.9, 12.5), [*poi.CATEGORY_MAP, "history"])
+    assert list(result) == list(poi.CATEGORY_MAP)
+    assert running["most"] == poi.MAX_PARALLEL

@@ -1,6 +1,7 @@
 """Geoapify Places: the city's main airport and hotels for the lodging bases.
 
-Two calls at most per city, both cached like the POI lookups (L1 memory + Postgres).
+One airport call per city and one hotel call per area, cached like the POI lookups (L1 memory +
+Postgres).
 Without an API key or on any error they return None / [] and planning goes on without them.
 """
 
@@ -123,7 +124,7 @@ async def fetch_airport(center: tuple[float, float]) -> dict | None:
 
 
 async def fetch_hotels(center: tuple[float, float]) -> list[dict]:
-    """Named hotels around the city centre ([] without a key or on error)."""
+    """Named hotels around a point ([] without a key or on error)."""
     if not settings.geoapify_api_key:
         return []
     lat, lon = center

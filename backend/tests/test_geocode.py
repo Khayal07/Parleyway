@@ -22,6 +22,8 @@ class FakeTime:
 def isolate(monkeypatch):
     monkeypatch.setattr(geo, "_cache", KVCache("geo", persist=False))
     monkeypatch.setattr(geo, "_last_request", 0.0)
+    monkeypatch.setattr(geo, "_failures", 0)
+    monkeypatch.setattr(geo, "_paused_until", 0.0)
     monkeypatch.setattr(geo, "time", FakeTime())
 
 
@@ -81,6 +83,7 @@ async def test_geocode_near_uses_bounded_viewbox(monkeypatch):
 @pytest.mark.parametrize("outage", [
     httpx.Response(429, text="Too many requests"),
     httpx.Response(200, text="<html>maintenance</html>"),
+    httpx.Response(200, json={"error": "Unable to geocode"}),
     httpx.ReadTimeout("slow"),
 ])
 async def test_outage_is_not_remembered_as_not_found(monkeypatch, outage):
@@ -102,3 +105,20 @@ async def test_unknown_place_is_remembered(monkeypatch):
     await geo.geocode("Nowhere", "Rome")
     await geo.geocode("Nowhere", "Rome")
     assert counter["requests"] == 1
+
+
+async def test_nominatim_down_is_not_asked_for_every_place(monkeypatch):
+    """24 stops at 15 s each used to eat the whole time limit of a plan."""
+    monkeypatch.setattr(geo, "PAUSE_S", 10_000)
+    counter = patch_transport(monkeypatch, lambda r: httpx.Response(503))
+    for k in range(10):
+        assert await geo.geocode(f"Place {k}", "Rome") is None
+    assert counter["requests"] == geo.MAX_FAILURES
+
+
+async def test_city_name_cannot_fill_the_cache_entry_of_another_search(monkeypatch):
+    """A trip to "Trevi Fountain|near|41.9,12.5" used to plant coordinates for everybody."""
+    answers = [[{"lat": "1", "lon": "1"}], [{"lat": "41.9", "lon": "12.48"}]]
+    patch_transport(monkeypatch, lambda r: httpx.Response(200, json=answers.pop(0)))
+    await geo.geocode("near:41.9,12.5:trevi fountain")
+    assert await geo.geocode_near("Trevi Fountain", (41.9, 12.5)) == (41.9, 12.48)
