@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from app.schemas import MAX_TRIP_DAYS, TripCreate
 
-START = date(2027, 3, 1)
+START = date.today() + timedelta(days=30)
 
 
 def _trip(days: int) -> TripCreate:

@@ -1,9 +1,9 @@
 import asyncio
 import json
 import logging
+import re
 import secrets
 import uuid
-from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -19,8 +19,19 @@ from ..config import settings
 from ..db import get_session, get_sessionmaker
 from ..models import AgentMessage, Itinerary, Trip, User
 from ..orchestrator import run_trip_planning
-from ..ratelimit import check_trip_quota, limit_share
-from ..schemas import ItineraryOut, ItineraryUpdate, ShareOut, StreamTicketOut, TripCreate, TripDetail, TripListItem, TripOut
+from ..ratelimit import check_run_quota, check_trip_quota, claim_run, client_ip, limit_share
+from ..schemas import (
+    ItineraryDayUpdate,
+    ItineraryOut,
+    ItineraryUpdate,
+    ShareOut,
+    StreamTicketOut,
+    TripCreate,
+    TripDetail,
+    TripListItem,
+    TripOut,
+    public_content,
+)
 
 logger = logging.getLogger("parleyway.trips")
 
@@ -31,6 +42,7 @@ POLL_INTERVAL_S = 0.8
 KEEPALIVE_S = 15
 # A claimed run that has not finished by now was killed by the platform (time limit, crash)
 STALE_AFTER = timedelta(seconds=settings.planning_timeout_s + 90)
+SHARE_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 
 def sse(event_type: str, data: dict) -> str:
@@ -40,11 +52,11 @@ def sse(event_type: str, data: dict) -> str:
 @router.post("", response_model=TripOut, status_code=201)
 async def create_trip(
     data: TripCreate,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
 ):
-    # LLM spend guard: per-user and site-wide daily caps
-    await check_trip_quota(session, user.id)
+    await check_trip_quota(session, user.id, client_ip(request))
     trip = Trip(**data.model_dump(), user_id=user.id)
     session.add(trip)
     await session.commit()
@@ -84,6 +96,8 @@ async def get_shared_trip(
 ):
     """Oxu-yalnız public görünüş — auth tələb etmir, yalnız token bilənlər açır."""
     await limit_share(request, session)  # public endpoint — token enumerasiyasına qarşı IP limiti
+    if not SHARE_TOKEN_RE.fullmatch(token):
+        raise HTTPException(status_code=404, detail="share_link_invalid")
     result = await session.execute(
         select(Trip)
         .options(selectinload(Trip.messages), selectinload(Trip.itinerary))
@@ -156,6 +170,45 @@ async def get_trip(
     return detail
 
 
+def _apply_edit(stored: list[dict], edit: list[ItineraryDayUpdate]) -> list[dict]:
+    """The stored stops in the order the user asked for; nothing can be added from outside."""
+    if sorted(d.day for d in edit) != sorted(d["day"] for d in stored):
+        raise HTTPException(status_code=422, detail="itinerary_days_mismatch")
+
+    # The same place may be planned on several days with different prices or durations
+    pool: dict[str, list[tuple[int, dict]]] = {}
+    for d in stored:
+        for item in d["items"]:
+            pool.setdefault(item["name"].casefold(), []).append((d["day"], item))
+
+    slots = [(d.day, name.casefold()) for d in sorted(edit, key=lambda d: d.day) for name in d.items]
+    if not slots:
+        raise HTTPException(status_code=422, detail="itinerary_empty")
+    if any(key not in pool for _, key in slots):
+        raise HTTPException(status_code=422, detail="unknown_place")
+
+    # A stop that stays on its day keeps its own entry; only then are moved stops matched up
+    picked: list[dict | None] = [_take(pool[key], day) for day, key in slots]
+    for idx, (_, key) in enumerate(slots):
+        if picked[idx] is None:
+            picked[idx] = _take(pool[key])
+    if None in picked:
+        raise HTTPException(status_code=422, detail="duplicate_place")
+
+    days = {d.day: [] for d in sorted(edit, key=lambda d: d.day)}
+    for (day, _), item in zip(slots, picked):
+        days[day].append(item)
+    return [{"day": day, "items": items} for day, items in days.items()]
+
+
+def _take(entries: list[tuple[int, dict]], day: int | None = None) -> dict | None:
+    """Removes and returns the first entry (of that day), or None when there is none left."""
+    for idx, (entry_day, item) in enumerate(entries):
+        if day is None or entry_day == day:
+            return entries.pop(idx)[1]
+    return None
+
+
 @router.patch("/{trip_id}/itinerary", response_model=ItineraryOut)
 async def update_itinerary(
     trip_id: uuid.UUID,
@@ -177,39 +230,8 @@ async def update_itinerary(
         raise HTTPException(status_code=409, detail="plan_not_ready")
 
     itinerary = trip.itinerary
-    stored_days = {d["day"]: d for d in itinerary.days}
-
-    if {d.day for d in data.days} != set(stored_days):
-        raise HTTPException(status_code=422, detail="itinerary_days_mismatch")
-
-    # Yalnız planda artıq olan item-lar qəbul edilir — kənardan item inject etmək mümkün deyil.
-    # Eyni yer birdən çox gündə ola bilər, ona görə ad başına icazəli say (Counter) izlənir;
-    # bu, günlər arası daşımağa da imkan verir, saxta təkrarı isə bloklayır.
-    pool: dict[str, dict] = {}
-    available: Counter = Counter()
-    for d in itinerary.days:
-        for i in d["items"]:
-            key = i["name"].casefold()
-            pool[key] = i
-            available[key] += 1
-
-    used: Counter = Counter()
-    new_days, weather = [], []
-    for d in sorted(data.days, key=lambda x: x.day):
-        items = []
-        for name in d.items:
-            key = name.casefold()
-            if key not in pool:
-                raise HTTPException(status_code=422, detail="unknown_place")
-            used[key] += 1
-            if used[key] > available[key]:
-                raise HTTPException(status_code=422, detail="duplicate_place")
-            items.append(pool[key])
-        new_days.append({"day": d.day, "items": items})
-        weather.append(stored_days[d.day].get("weather"))
-    if not used:
-        raise HTTPException(status_code=422, detail="itinerary_empty")
-
+    new_days = _apply_edit(itinerary.days, data.days)
+    weather = [d.get("weather") for d in sorted(itinerary.days, key=lambda d: d["day"])]
     schedule, total_cost = planner.build_schedule(trip, new_days, weather=weather, lodging=itinerary.lodging)
     itinerary.days = schedule
     itinerary.total_cost = total_cost
@@ -221,6 +243,7 @@ async def update_itinerary(
 @router.post("/{trip_id}/stream-ticket", response_model=StreamTicketOut)
 async def stream_ticket(
     trip_id: uuid.UUID,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
 ):
@@ -228,12 +251,16 @@ async def stream_ticket(
     trip = await session.get(Trip, trip_id)
     if trip is None or trip.user_id != user.id:
         raise HTTPException(status_code=404, detail="trip_not_found")
+    if trip.status == "pending":
+        # EventSource cannot read an error body, so a used-up quota is reported here already
+        await check_run_quota(session, user.id, client_ip(request))
     return StreamTicketOut(ticket=create_stream_ticket(user.id, trip_id))
 
 
 @router.get("/{trip_id}/stream")
 async def stream_trip(
     trip_id: uuid.UUID,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_stream_user),
     sessionmaker=Depends(get_sessionmaker),
@@ -248,94 +275,93 @@ async def stream_trip(
     if trip is None or trip.user_id != user.id:
         raise HTTPException(status_code=404, detail="trip_not_found")
 
-    claimed = await _claim(session, trip_id)
+    run = None
+    if trip.status == "pending" and await claim_run(session, trip_id, user.id, client_ip(request)):
+        run = asyncio.create_task(run_trip_planning(trip_id, sessionmaker))
     await _fail_if_stale(session, trip_id)
+    return PlanningStream(_progress(trip_id, sessionmaker, run), run)
 
-    async def generator():
-        task = asyncio.create_task(run_trip_planning(trip_id, sessionmaker)) if claimed else None
-        last_id, last_status, idle, run_ended, ticks = 0, None, 0.0, False, 0
+
+class PlanningStream(StreamingResponse):
+    """SSE response that is not over before the run it started is over.
+
+    When the client leaves, the event generator is cancelled, but a serverless host may freeze
+    the instance as soon as the response ends. Waiting here keeps the request open, so the trip
+    still completes and is there when the user comes back. The run has its own time limit.
+    """
+
+    def __init__(self, events, run: asyncio.Task | None):
+        super().__init__(
+            events,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+        self.run = run
+
+    async def __call__(self, scope, receive, send):
         try:
-            while True:
-                ticks += 1
-                if task is None and ticks % 12 == 0:
-                    # Watching a run owned by another instance: notice if that instance died
-                    async with sessionmaker() as s:
-                        await _fail_if_stale(s, trip_id)
-                async with sessionmaker() as s:
-                    # Status first, messages second: everything written before a final status
-                    # is then guaranteed to be in this batch
-                    status = await s.scalar(select(Trip.status).where(Trip.id == trip_id))
-                    rows = (
-                        await s.execute(
-                            select(AgentMessage)
-                            .where(AgentMessage.trip_id == trip_id, AgentMessage.id > last_id)
-                            .order_by(AgentMessage.id)
-                        )
-                    ).scalars().all()
-
-                if status != last_status:
-                    last_status = status
-                    yield sse("status", {"status": status})
-                for m in rows:
-                    last_id = m.id
-                    yield sse(
-                        "agent_message",
-                        {"id": m.id, "agent": m.agent, "round": m.round, "role": m.role,
-                         "content": m.content, "payload": m.payload},
-                    )
-                if status == "done":
-                    async with sessionmaker() as s:
-                        it = await s.scalar(select(Itinerary).where(Itinerary.trip_id == trip_id))
-                    if it is not None:
-                        yield sse(
-                            "itinerary",
-                            {"days": it.days, "total_cost": float(it.total_cost), "lodging": it.lodging},
-                        )
-                    yield sse("done", {})
-                    return
-                if status == "failed":
-                    yield sse("error", {"detail": "planning_failed"})
-                    return
-                if run_ended:
-                    # The run is over but left no final status (it logged why): report failure
-                    yield sse("error", {"detail": "planning_failed"})
-                    return
-                if task is not None and task.done():
-                    # One more pass picks up anything the run wrote just before it ended
-                    run_ended, task = True, None
-                    continue
-                if not rows:
-                    idle += POLL_INTERVAL_S
-                    if idle >= KEEPALIVE_S:
-                        idle = 0.0
-                        yield ": keepalive\n\n"
-                await asyncio.sleep(POLL_INTERVAL_S)
+            await super().__call__(scope, receive, send)
         finally:
-            if task is not None and not task.done():
-                # Client went away mid-run: keep this invocation alive until the agents finish,
-                # so the trip still completes and is there when the user comes back
-                try:
-                    await asyncio.wait_for(asyncio.shield(task), timeout=settings.planning_timeout_s)
-                except BaseException:
-                    logger.warning("Planning run did not finish after disconnect (trip=%s)", trip_id)
-
-    return StreamingResponse(
-        generator(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+            if self.run is not None:
+                await asyncio.wait({self.run})
 
 
-async def _claim(session: AsyncSession, trip_id: uuid.UUID) -> bool:
-    """Atomically moves a pending trip to `planning`; only one request ever wins."""
+async def _progress(trip_id: uuid.UUID, sessionmaker, run: asyncio.Task | None):
+    """SSE events of one trip, read from the database until it has a final status."""
+    last_id, last_status, idle, ticks = 0, None, 0.0, 0
+    while True:
+        # Checked before reading: whatever the run wrote before it ended is then in this batch
+        run_ended = run is not None and run.done()
+        ticks += 1
+        async with sessionmaker() as s:
+            if run is None and ticks % 12 == 0:
+                # Watching a run owned by another instance: notice if that instance died
+                await _fail_if_stale(s, trip_id)
+            # Status first, messages second: everything written before a final status
+            # is then guaranteed to be in this batch
+            status = await s.scalar(select(Trip.status).where(Trip.id == trip_id))
+            rows = await _messages_after(s, trip_id, last_id)
+
+        if status != last_status:
+            last_status = status
+            yield sse("status", {"status": status})
+        for m in rows:
+            last_id = m.id
+            yield _message_event(m)
+        if status in FINAL_STATUSES or run_ended:
+            break
+        if not rows:
+            idle += POLL_INTERVAL_S
+            if idle >= KEEPALIVE_S:
+                idle = 0.0
+                yield ": keepalive\n\n"
+        await asyncio.sleep(POLL_INTERVAL_S)
+
+    if status != "done":
+        # Failed, or the run ended without a final status (it logged why)
+        yield sse("error", {"detail": "planning_failed"})
+        return
+    async with sessionmaker() as s:
+        it = await s.scalar(select(Itinerary).where(Itinerary.trip_id == trip_id))
+    if it is not None:
+        yield sse("itinerary", {"days": it.days, "total_cost": float(it.total_cost), "lodging": it.lodging})
+    yield sse("done", {})
+
+
+async def _messages_after(session: AsyncSession, trip_id: uuid.UUID, last_id: int):
     result = await session.execute(
-        update(Trip)
-        .where(Trip.id == trip_id, Trip.status == "pending")
-        .values(status="planning", started_at=datetime.now(UTC))
-        .execution_options(synchronize_session=False)
+        select(AgentMessage)
+        .where(AgentMessage.trip_id == trip_id, AgentMessage.id > last_id)
+        .order_by(AgentMessage.id)
     )
-    await session.commit()
-    return result.rowcount == 1
+    return result.scalars().all()
+
+
+def _message_event(m: AgentMessage) -> str:
+    return sse("agent_message", {
+        "id": m.id, "agent": m.agent, "round": m.round, "role": m.role,
+        "content": public_content(m.agent, m.content), "payload": m.payload,
+    })
 
 
 async def _fail_if_stale(session: AsyncSession, trip_id: uuid.UUID) -> None:

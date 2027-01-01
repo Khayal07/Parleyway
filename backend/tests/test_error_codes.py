@@ -1,7 +1,6 @@
 """Every API error detail is a short code the frontend translates into the chosen language."""
-from datetime import date, timedelta
-
 from .conftest import register_user
+from .test_api_trips import in_days
 
 
 async def test_duplicate_email_returns_code(client):
@@ -27,17 +26,16 @@ async def test_invalid_email_and_short_password_return_codes(client):
 
 async def test_trip_validation_returns_codes(client):
     headers = await register_user(client)
-    start = date(2027, 3, 1)
-    base = {"city": "Rome", "budget": 500, "start_date": str(start)}
-    too_long = await client.post("/api/trips", headers=headers, json={**base, "end_date": str(start + timedelta(days=7))})
-    backwards = await client.post("/api/trips", headers=headers, json={**base, "end_date": str(start - timedelta(days=1))})
+    base = {"city": "Rome", "budget": 500, "start_date": in_days(10)}
+    too_long = await client.post("/api/trips", headers=headers, json={**base, "end_date": in_days(17)})
+    backwards = await client.post("/api/trips", headers=headers, json={**base, "end_date": in_days(9)})
     assert too_long.status_code == 422 and too_long.json()["detail"] == "trip_too_long"
     assert backwards.json()["detail"] == "end_before_start"
 
 
 async def test_trip_input_is_bounded_and_single_line(client):
     headers = await register_user(client)
-    base = {"city": "Rome", "budget": 500, "start_date": "2027-03-01", "end_date": "2027-03-02"}
+    base = {"city": "Rome", "budget": 500, "start_date": in_days(10), "end_date": in_days(11)}
     bad_currency = await client.post("/api/trips", headers=headers, json={**base, "currency": "us$"})
     huge_budget = await client.post("/api/trips", headers=headers, json={**base, "budget": 1e12})
     assert bad_currency.status_code == 422 and huge_budget.status_code == 422
