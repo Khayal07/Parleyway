@@ -79,6 +79,15 @@ class Settings(BaseSettings):
     # A planning run must finish inside the hosting time limit (Vercel Hobby: 300 s)
     planning_timeout_s: int = 240
 
+    @field_validator("primary_provider")
+    @classmethod
+    def known_provider(cls, v: str) -> str:
+        """A typo here used to surface only when a plan was made, as a crash."""
+        v = v.strip().lower() or "openai"
+        if v not in ("openai", "openrouter"):
+            raise ValueError("PRIMARY_PROVIDER must be openai or openrouter")
+        return v
+
     @field_validator("openai_api_key", "openrouter_api_key", "geoapify_api_key", "jwt_secret", mode="before")
     @classmethod
     def _clean_secret(cls, v):

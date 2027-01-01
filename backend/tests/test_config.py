@@ -1,5 +1,7 @@
 """Database URL handling for Neon / Vercel style connection strings."""
 
+import pytest
+
 from app.config import Settings, normalize_database_url
 
 
@@ -33,3 +35,13 @@ def test_api_keys_are_cleaned_of_quotes_and_whitespace():
     assert s.openai_api_key == "sk-abc"
     assert s.openrouter_api_key == "sk-or-x"
     assert s.geoapify_api_key == "g"
+
+
+@pytest.mark.parametrize("raw, used", [("", "openai"), (" OpenRouter ", "openrouter"), ("openai", "openai")])
+def test_primary_provider_is_tidied(raw, used):
+    assert Settings(_env_file=None, primary_provider=raw).primary_provider == used
+
+
+def test_unknown_primary_provider_stops_the_start():
+    with pytest.raises(ValueError, match="PRIMARY_PROVIDER"):
+        Settings(_env_file=None, primary_provider="opnai")
