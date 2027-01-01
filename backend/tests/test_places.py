@@ -59,6 +59,41 @@ async def test_closest_airport_when_none_is_major(monkeypatch):
     assert (await places.fetch_airport(CENTER))["name"] == "Near"
 
 
+def city_airport(name, km, langs, iata=None, kind=None, military=False, international=True):
+    """An airport `km` north of CENTER, shaped like the real Geoapify answers of January 2027."""
+    raw = {f"name:{i}": name for i in range(langs)}
+    raw |= {k: v for k, v in (("iata", iata), ("aerodrome:type", kind)) if v}
+    categories = ["airport"] + ["airport.international"] * international + ["airport.military"] * military
+    return feat(name, CENTER[0] + km / 111.32, CENTER[1], categories, raw)
+
+
+@pytest.mark.parametrize("expected, airports", [
+    ("Istanbul Airport", [
+        city_airport("Ataturk (closed)", 13.2, 17, "ISL", "public"),
+        city_airport("Istanbul Airport", 36.2, 55, "IST", "international"),
+        city_airport("Sabiha Gokcen", 30.7, 8, "SAW", "international"),
+    ]),
+    ("Heydar Aliyev", [
+        city_airport("Zabrat", 18.0, 1, "ZXT"), city_airport("Heydar Aliyev", 21.3, 7, "GYD", "public"),
+    ]),
+    ("JFK", [
+        city_airport("Skyports Seaplane Base", 3.7, 1, "NYS"), city_airport("JFK", 20.6, 10, "JFK", "international"),
+        city_airport("LaGuardia", 13.2, 5, "LGA", "international"),
+    ]),
+    ("Charles de Gaulle", [
+        city_airport("Villacoublay air base", 13.1, 2, "VIY", military=True, international=False),
+        city_airport("Le Bourget", 14.1, 9, "LBG", "civil"), city_airport("Orly", 14.8, 11, "ORY", "public"),
+        city_airport("Charles de Gaulle", 24.7, 14, "CDG", "public"),
+    ]),
+    ("Haneda", [
+        city_airport("Narita", 58.0, 17, "NRT", "international"), city_airport("Haneda", 14.6, 14, "HND", "international"),
+    ]),
+])
+async def test_main_airport_of_a_real_city(monkeypatch, expected, airports):
+    patch_transport(monkeypatch, airports)
+    assert (await places.fetch_airport(CENTER))["name"] == expected
+
+
 async def test_airport_beyond_60_km_is_ignored(monkeypatch):
     patch_transport(monkeypatch, [feat("Too far", 42.6, 12.5, ["airport", "airport.international"])])
     assert await places.fetch_airport(CENTER) is None

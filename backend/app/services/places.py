@@ -20,6 +20,11 @@ HOTEL_RADIUS_M = 7000
 HOTEL_LIMIT = 100
 TIMEOUT_S = 10
 
+# Airport choice, see _prominence
+MAX_FAME = 20
+INTERNATIONAL_BONUS = 3
+MILITARY_PENALTY = 5
+
 _cache = KVCache("places")
 
 
@@ -33,7 +38,7 @@ async def _get(params: dict) -> list[dict] | None:
             return None
         return resp.json().get("features", [])
     except (httpx.HTTPError, ValueError) as e:
-        logger.warning("Geoapify places error: %s", e)
+        logger.warning("Geoapify places error: %r", e)
         return None
 
 
@@ -44,8 +49,25 @@ def _point(props: dict) -> tuple[str, float, float] | None:
     return name, float(props["lat"]), float(props["lon"])
 
 
+def _prominence(props: dict, dist_km: float) -> float:
+    """How likely this is the airport a traveller flies to.
+
+    Distance alone is wrong: the closest field with an IATA code is a closed airport in Istanbul,
+    a seaplane dock in New York and an air base in Paris. The number of languages the name is
+    translated into on OpenStreetMap tells the main airport apart; 10 km cost one language.
+    """
+    raw = (props.get("datasource") or {}).get("raw") or {}
+    kind = str(raw.get("aerodrome:type") or raw.get("aerodrome") or "")
+    score = min(MAX_FAME, sum(1 for k in raw if k.startswith("name:"))) - dist_km / 10
+    if kind == "international":
+        score += INTERNATIONAL_BONUS
+    if "airport.military" in (props.get("categories") or []) or raw.get("military"):
+        score -= MILITARY_PENALTY
+    return score
+
+
 def pick_airport(features: list[dict], center: tuple[float, float]) -> dict | None:
-    """International airports (or ones with an IATA code) first, then the closest one."""
+    """The best known international (or IATA-coded) airport, otherwise the closest field."""
     best, best_key = None, None
     for f in features:
         props = f.get("properties", {})
@@ -58,7 +80,7 @@ def pick_airport(features: list[dict], center: tuple[float, float]) -> dict | No
             continue
         raw = (props.get("datasource") or {}).get("raw") or {}
         major = "airport.international" in (props.get("categories") or []) or bool(raw.get("iata"))
-        key = (0 if major else 1, dist)
+        key = (0, -_prominence(props, dist / 1000)) if major else (1, dist)
         if best_key is None or key < best_key:
             best_key = key
             best = {"name": name, "lat": lat, "lon": lon, "km_to_center": round(dist / 1000, 1)}
@@ -81,7 +103,7 @@ async def fetch_airport(center: tuple[float, float]) -> dict | None:
     if not settings.geoapify_api_key:
         return None
     lat, lon = center
-    key = f"airport:{round(lat, 2)}:{round(lon, 2)}:v1"
+    key = f"airport:{round(lat, 2)}:{round(lon, 2)}:v2"  # v1 held the closest airport, not the main one
     cached = await _cache.get(key)
     if cached is not MISS:
         return cached

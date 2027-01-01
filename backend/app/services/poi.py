@@ -103,7 +103,7 @@ async def _fetch_category(client: httpx.AsyncClient, center: tuple[float, float]
             return []
         features = resp.json().get("features", [])
     except (httpx.HTTPError, ValueError) as e:
-        logger.warning("Geoapify xətası (%s): %s", category, e)
+        logger.warning("Geoapify xətası (%s): %r", category, e)
         return []
 
     pois = _select(features)

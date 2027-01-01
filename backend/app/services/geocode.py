@@ -38,7 +38,7 @@ async def _search(key: str, params: dict) -> tuple[float, float] | None:
                 return None
             results = resp.json()
         except (httpx.HTTPError, ValueError) as e:
-            logger.warning("Geocode xətası (%s): %s", key, e)
+            logger.warning("Geocode xətası (%s): %r", key, e)
             return None
 
     # Only real answers are cached ("no such place" is one): an outage must not hide a place for good

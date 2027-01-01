@@ -32,7 +32,7 @@ async def get_rates(base: str) -> dict[str, float] | None:
             resp = await client.get(RATES_URL.format(base=base))
         data = resp.json() if resp.status_code == 200 else {}
     except (httpx.HTTPError, ValueError) as e:
-        logger.warning("Məzənnə xətası (%s): %s", base, e)
+        logger.warning("Məzənnə xətası (%s): %r", base, e)
         return None
 
     if data.get("result") != "success":
