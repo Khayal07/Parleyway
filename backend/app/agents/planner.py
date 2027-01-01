@@ -5,7 +5,7 @@ from datetime import timedelta
 from ..llm import prompts
 from ..llm.client import LLMResult
 from ..models import Trip
-from . import bases
+from . import bases, budget
 from .base import ask_text
 
 
@@ -38,23 +38,33 @@ def build_schedule(
         result_days.append(day)
         current_date += timedelta(days=1)
 
-    activities = sum(i["est_cost"] for d in days for i in d["items"]) * trip.travelers
-    total_cost = round(activities + (lodging["total"] if lodging else 0), 2)
-    return result_days, total_cost
+    return result_days, budget.total_cost(trip, days, lodging)
+
+
+def template_message(trip: Trip, schedule: list[dict], total_cost: float) -> str:
+    """The closing words without an LLM; says so when the plan is empty or over budget."""
+    if not any(d["items"] for d in schedule):
+        key = "planner_empty"
+    else:
+        key = "planner_template" if total_cost <= float(trip.budget) else "planner_over_budget"
+    return prompts.msg(
+        trip.language, key, days=len(schedule), total=total_cost, budget=float(trip.budget), cur=trip.currency
+    )
 
 
 async def summary_message(trip: Trip, schedule: list[dict], total_cost: float) -> tuple[str, LLMResult | None]:
+    if not any(d["items"] for d in schedule):
+        return template_message(trip, schedule, total_cost), None
     compact = "; ".join(
         f"Day {d['day']}: " + ", ".join(i["name"] for i in d["items"]) for d in schedule
     )
+    over = total_cost - float(trip.budget)
+    verdict = f"OVER budget by {over:.0f} {trip.currency}, say so plainly" if over > 0 else "within budget"
     facts = (
         f"City: {trip.city}, {len(schedule)} days, {trip.travelers} travelers, "
-        f"total cost ~{total_cost} {trip.currency} (budget {float(trip.budget)}). Plan: {compact}"
+        f"total cost ~{total_cost} {trip.currency} (budget {float(trip.budget)}, {verdict}). Plan: {compact}"
     )
     try:
         return await ask_text(prompts.planner_say_system(trip.language), facts, max_tokens=150)
     except Exception:
-        return (
-            prompts.msg(trip.language, "planner_template", days=len(schedule), total=total_cost, cur=trip.currency),
-            None,
-        )
+        return template_message(trip, schedule, total_cost), None

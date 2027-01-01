@@ -1,9 +1,11 @@
 """Orchestrator negotiation axını — LLM və HTTP tam mock-lanır."""
 
+import asyncio
 from datetime import date
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import orchestrator as orch
 from app.models import AgentMessage, Itinerary, Trip
@@ -94,7 +96,7 @@ async def roles(session, trip_id):
 async def test_happy_path(session, patched):
     captured = {}
 
-    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text=""):
+    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text="", allow_empty=False):
         captured["weather_text"] = weather_text
         captured["arrival_text"] = arrival_text
         return "my proposal", cheap_days(), 80.0, None, None
@@ -143,7 +145,7 @@ async def test_over_budget_triggers_revision(session, patched):
     expensive = [{"day": 1, "items": [make_item(name="Expensive", est_cost=500, lat=41.90, lon=12.49)]},
                  {"day": 2, "items": [make_item(name="Trevi", est_cost=5, lat=41.901, lon=12.483)]}]
 
-    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text=""):
+    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text="", allow_empty=False):
         return "proposal", expensive, None, None, None
 
     async def fake_revise(trip, days, objections, pois=None):
@@ -208,7 +210,7 @@ async def test_hotels_airport_and_late_arrival(session, patched):
     async def fake_hotels(center):
         return HOTELS
 
-    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text=""):
+    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text="", allow_empty=False):
         days = cheap_days() + [{"day": 3, "items": []}]
         return "my proposal", days, 100.0, 2.0, None
 
@@ -242,3 +244,155 @@ async def test_hotels_airport_and_late_arrival(session, patched):
     assert any("Hotel Centro" in t and "Fiumicino" in t for t in texts)
     assert any(t.startswith("Moved to fit arrival/departure") for t in texts)
     assert not any("not given" in t for t in texts)
+
+
+def proposes(patched, days, nightly=None):
+    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text="", allow_empty=False):
+        return "proposal", days, nightly, None, None
+
+    patched.setattr(orch.interest, "propose", fake_propose)
+
+
+def revises(patched, answer):
+    async def fake_revise(trip, days, objections, pois=None):
+        if isinstance(answer, Exception):
+            raise answer
+        return "revised", answer, None
+
+    patched.setattr(orch.interest, "revise", fake_revise)
+
+
+async def plan(session, trip):
+    session.add(trip)
+    await session.commit()
+    await orch._run(session, trip)
+    itinerary = (await session.execute(select(Itinerary).where(Itinerary.trip_id == trip.id))).scalar_one()
+    names = [[i["name"] for i in d["items"]] for d in itinerary.days]
+    return names, float(itinerary.total_cost), await contents(session, trip.id)
+
+
+def expensive_days():
+    return [
+        {"day": 1, "items": [
+            make_item(name="Opera", est_cost=300, lat=41.90, lon=12.49),
+            make_item(name="Pantheon", est_cost=10, lat=41.899, lon=12.477),
+        ]},
+        {"day": 2, "items": [make_item(name="Trevi", est_cost=5, lat=41.901, lon=12.483)]},
+    ]
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("both providers down"), TimeoutError()])
+async def test_failed_revision_keeps_the_plan(session, patched, failure):
+    proposes(patched, expensive_days())
+    revises(patched, failure)
+    trip = make_trip(budget=100.0)
+    names, total, texts = await plan(session, trip)
+    assert trip.status == "done"
+    assert any(t.startswith("No usable alternatives") for t in texts)
+    assert names == [["Pantheon"], ["Trevi"]] and total == 15  # the code still keeps the budget
+
+
+async def test_plan_ends_within_budget_even_if_the_talks_do_not(session, patched):
+    proposes(patched, expensive_days())
+    revises(patched, expensive_days())
+    names, total, texts = await plan(session, make_trip(budget=100.0))
+    assert "Left out to stay within the budget: Opera." in texts
+    assert names == [["Pantheon"], ["Trevi"]] and total == 15
+
+
+async def test_hotel_over_budget_is_said_once_without_pointless_rounds(session, patched):
+    proposes(patched, cheap_days(), nightly=500.0)
+    revises(patched, AssertionError("nothing to revise"))
+    names, total, texts = await plan(session, make_trip(budget=100.0))
+    assert sum("The hotel and transfers alone" in t for t in texts) == 1
+    assert len(names[0]) == 2 and total == 535  # leaving places out would not help
+
+
+async def test_flights_without_free_time_still_give_a_plan(session, patched):
+    proposes(patched, [{"day": 1, "items": []}, {"day": 2, "items": []}], nightly=80.0)
+    trip = make_trip()
+    trip.arrival_time, trip.departure_time = "19:30", "12:00"
+    names, total, texts = await plan(session, trip)
+    assert names == [[], []] and total == 80
+    assert any(t.startswith("These flight times leave no room") for t in texts)
+
+
+async def test_missing_must_visit_is_reported(session, patched):
+    spots = {"Colosseum": (41.90, 12.49), "Ostia Antica": (41.75, 12.29)}
+
+    async def fake_geocode(name, city=""):
+        return spots.get(name, CENTER)
+
+    patched.setattr(orch, "geocode", fake_geocode)
+    days = cheap_days()
+    days[0]["items"][0]["name"] = "Colosseo"  # another name for the same spot
+    proposes(patched, days)
+    trip = make_trip()
+    trip.must_visit = ["Colosseum", "Ostia Antica"]
+    _, _, texts = await plan(session, trip)
+    assert "Could not fit from your must-visit list: Ostia Antica." in texts
+
+
+async def test_run_short_of_time_finishes_with_what_it_has(session, patched):
+    patched.setattr(orch.settings, "planning_timeout_s", orch.FINISH_RESERVE_S)
+    proposes(patched, expensive_days())
+    revises(patched, AssertionError("no time for this"))
+    _, total, texts = await plan(session, make_trip(budget=100.0))
+    assert any(t.startswith("Planning is taking too long") for t in texts)
+    assert total == 15
+
+
+async def test_slow_closing_words_do_not_lose_the_plan(session, patched):
+    async def never(trip, schedule, total_cost):
+        saved = await session.scalar(select(Itinerary).where(Itinerary.trip_id == trip.id))
+        assert saved is not None  # written before the model is asked
+        await asyncio.sleep(60)
+
+    patched.setattr(orch, "FINISH_RESERVE_S", 10.05)
+    patched.setattr(orch.planner, "summary_message", never)
+    proposes(patched, cheap_days())
+    trip = make_trip()
+    _, _, texts = await plan(session, trip)
+    assert trip.status == "done"
+    assert texts[-1].startswith("The final route is ready")
+
+
+async def test_second_area_gets_its_own_hotel_search(session, patched):
+    asked = []
+
+    async def fake_hotels(center):
+        asked.append(center)
+        return [{"name": f"Hotel {len(asked)}", "lat": center[0], "lon": center[1]}]
+
+    far = (42.1, 12.9)
+    days = [
+        {"day": n, "items": [make_item(name=f"P{n}", est_cost=0, lat=spot[0], lon=spot[1])]}
+        for n, spot in enumerate([CENTER, far] * 3, start=1)
+    ]
+    patched.setattr(orch, "fetch_hotels", fake_hotels)
+    proposes(patched, days)
+    trip = make_trip()
+    trip.end_date = date(2026, 7, 25)
+    await plan(session, trip)
+    itinerary = (await session.execute(select(Itinerary).where(Itinerary.trip_id == trip.id))).scalar_one()
+    assert len(asked) == 2
+    assert {s["name"] for s in itinerary.lodging["stays"]} == {"Hotel 1", "Hotel 2"}
+
+
+async def test_user_hears_about_a_failure_after_a_database_error(engine, patched):
+    """A rollback expires the trip, and reading its language then used to hide the message."""
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def broken(session, trip):
+        await session.execute(text("SELECT * FROM no_such_table"))
+
+    patched.setattr(orch, "_run", broken)
+    async with maker() as s:
+        trip = make_trip()
+        trip.language = "az"
+        s.add(trip)
+        await s.commit()
+    await orch.run_trip_planning(trip.id, maker)
+    async with maker() as s:
+        assert (await contents(s, trip.id))[-1].startswith("Gözlənilməz xəta")
+        assert (await s.get(Trip, trip.id)).status == "failed"

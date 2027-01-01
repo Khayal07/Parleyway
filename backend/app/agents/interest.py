@@ -1,53 +1,114 @@
 """Interest Agent: maraqlara uyğun aktivlik namizədləri təklif edir və etirazlara cavab verir."""
 
+import math
+import re
+
 from ..llm import prompts
 from ..llm.client import LLMResult
 from ..models import Trip
-from .base import AgentError, ask_json
+from .base import MAX_ITEMS_PER_DAY, AgentError, ask_json, same_place
 
 VALID_CATEGORIES = {"history", "nature", "food", "nightlife", "art", "shopping", "other"}
-MAX_ITEMS_PER_DAY = 4  # LLM cavabında gün başına qəbul olunan maksimum aktivlik
+DEFAULT_DURATION_MIN = 90
+MAX_COST = 100_000  # per person; anything above is a mistake, and it has to fit the total_cost column
+
+_THOUSANDS = re.compile(r"(?<=\d)[, ](?=\d{3}(?!\d))")
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 
 
-def _normalize_item(raw: dict) -> dict | None:
+def _number(raw, default: float) -> float:
+    """First number in what the model sent: 15, "15", "€15", "15-20", "90 min"; else the default."""
+    if isinstance(raw, str):
+        found = _NUMBER.search(_THOUSANDS.sub("", raw).replace(",", "."))
+        raw = float(found[0]) if found else None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
+        return default
+    return float(raw)
+
+
+def _coordinate(raw, limit: float) -> float | None:
     try:
-        cat = str(raw.get("category", "other")).lower()
-        # LLM-in təxmini koordinatı ayrıca saxlanılır — Nominatim tapa bilməyəndə fallback olur
-        try:
-            llm_lat, llm_lon = float(raw["lat"]), float(raw["lon"])
-        except (KeyError, TypeError, ValueError):
-            llm_lat = llm_lon = None
-        return {
-            "name": str(raw["name"]).strip()[:120],
-            "category": cat if cat in VALID_CATEGORIES else "other",
-            "est_cost": max(0.0, round(float(raw.get("est_cost", 0)), 2)),
-            "duration_min": min(600, max(15, int(raw.get("duration_min", 90)))),
-            "lat": None,
-            "lon": None,
-            "llm_lat": llm_lat,
-            "llm_lon": llm_lon,
-        }
-    except (KeyError, TypeError, ValueError):
+        value = float(raw)
+    except (TypeError, ValueError):
         return None
+    return value if abs(value) <= limit else None  # also rejects NaN
 
 
-def normalize_days(raw_days: list, num_days: int) -> list[dict]:
+def _dicts(raw) -> list[dict]:
+    return [x for x in raw if isinstance(x, dict)] if isinstance(raw, list) else []
+
+
+def _say(data: dict, lang: str, default: str) -> str:
+    say = data.get("say")
+    return say.strip() if isinstance(say, str) and say.strip() else prompts.msg(lang, default)
+
+
+def _normalize_item(raw, must_visit: list[str] = ()) -> dict | None:
+    """One clean activity, or None without a usable name. Everything else gets a default."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("name"), str):
+        return None
+    name = "".join(c for c in " ".join(raw["name"].split()) if c.isprintable())[:120].strip()
+    if not name:
+        return None
+    cat = str(raw.get("category") or "other").lower()
+    # LLM-in təxmini koordinatı ayrıca saxlanılır — Nominatim tapa bilməyəndə fallback olur
+    lat, lon = _coordinate(raw.get("lat"), 90), _coordinate(raw.get("lon"), 180)
+    known = lat is not None and lon is not None
+    item = {
+        "name": name,
+        "category": cat if cat in VALID_CATEGORIES else "other",
+        "est_cost": round(min(MAX_COST, max(0.0, _number(raw.get("est_cost"), 0))), 2),
+        "duration_min": int(min(600, max(15, _number(raw.get("duration_min"), DEFAULT_DURATION_MIN)))),
+        "lat": None,
+        "lon": None,
+        "llm_lat": lat if known else None,
+        "llm_lon": lon if known else None,
+    }
+    # "for" carries the user's own wording, so "Colosseo" still counts as their "Colosseum"
+    label = raw.get("for") if isinstance(raw.get("for"), str) else ""
+    wanted = next((m for m in must_visit if same_place(m, name) or same_place(m, label)), None)
+    if wanted:
+        item["must_visit"] = wanted
+    return item
+
+
+def _day_numbers(raw_days: list[dict]) -> list[int]:
+    """The model's day numbers, or the list order when they make no sense (missing, repeated, from 0)."""
+    numbers = [int(_number(d.get("day"), 0)) for d in raw_days]
+    if min(numbers, default=1) < 1 or len(set(numbers)) < len(numbers):
+        return list(range(1, len(raw_days) + 1))
+    return numbers
+
+
+def normalize_days(
+    raw_days, num_days: int, must_visit: list[str] = (), avoid: list[str] = (), allow_empty: bool = False
+) -> list[dict]:
+    """Days 1..N with clean activities: no excluded place, no place twice in the trip."""
+    raw = _dicts(raw_days)
+    by_day = dict(zip(_day_numbers(raw), raw))
+    seen: set[str] = set()
     days = []
     for d in range(1, num_days + 1):
-        found = next((x for x in raw_days if int(x.get("day", 0) or 0) == d), None)
-        raw_items = (found or {}).get("items", [])[:MAX_ITEMS_PER_DAY]
-        items = [i for i in (_normalize_item(r) for r in raw_items) if i]
+        items = []
+        for raw_item in _dicts(by_day.get(d, {}).get("items")):
+            item = _normalize_item(raw_item, must_visit)
+            if item is None or item["name"].casefold() in seen or _excluded(item, avoid):
+                continue
+            if len(items) < MAX_ITEMS_PER_DAY:
+                seen.add(item["name"].casefold())
+                items.append(item)
         days.append({"day": d, "items": items})
-    if not any(d["items"] for d in days):
+    if not allow_empty and not any(d["items"] for d in days):
         raise AgentError("Interest Agent heç bir aktivlik qaytarmadı")
     return days
 
 
+def _excluded(item: dict, avoid: list[str]) -> bool:
+    return any(same_place(item["name"], a) for a in avoid)
+
+
 def _parse_estimate(raw, ceiling: float) -> float | None:
-    try:
-        value = round(float(raw), 2)
-    except (TypeError, ValueError):
-        return None
+    value = round(_number(raw, 0), 2)
     return value if 0 < value <= ceiling else None
 
 
@@ -61,65 +122,69 @@ def _parse_taxi_per_km(raw) -> float | None:
 
 async def propose(
     trip: Trip, num_days: int, pois: dict[str, list[dict]] | None = None, weather_text: str = "",
-    arrival_text: str = "",
+    arrival_text: str = "", allow_empty: bool = False,
 ) -> tuple[str, list[dict], float | None, float | None, LLMResult]:
-    """(say, days, hotel nightly estimate, taxi fare per km estimate, llm) — one LLM call."""
+    """(say, days, hotel nightly estimate, taxi fare per km estimate, llm) — one LLM call.
+
+    `allow_empty`: the flight times leave no room for sightseeing, so no activities is a valid answer.
+    """
+    must_visit, avoid = list(trip.must_visit or []), list(trip.avoid or [])
     data, llm = await ask_json(
         prompts.INTEREST_SYSTEM,
         prompts.interest_propose(
             trip.city, num_days, list(trip.interests or []), trip.travelers, trip.currency, trip.language,
             pois_text=prompts.poi_block(pois or {}), weather_text=weather_text,
-            must_visit=list(trip.must_visit or []), avoid=list(trip.avoid or []),
-            pace=trip.pace or "normal", arrival_text=arrival_text,
+            must_visit=must_visit, avoid=avoid, pace=trip.pace or "normal", arrival_text=arrival_text,
         ),
         # Longer trips need room for every day in one JSON answer
         max_tokens=max(1500, 400 + 320 * num_days),
     )
-    say = str(data.get("say", prompts.msg(trip.language, "say_propose_default"))).strip()
-    hotel_nightly = _parse_hotel_nightly(data.get("hotel_nightly_est"))
-    taxi_per_km = _parse_taxi_per_km(data.get("taxi_per_km_est"))
-    return say, normalize_days(data.get("days", []), num_days), hotel_nightly, taxi_per_km, llm
+    return (
+        _say(data, trip.language, "say_propose_default"),
+        normalize_days(data.get("days"), num_days, must_visit, avoid, allow_empty),
+        _parse_hotel_nightly(data.get("hotel_nightly_est")),
+        _parse_taxi_per_km(data.get("taxi_per_km_est")),
+        llm,
+    )
+
+
+def _find_objected(days: list[dict], objections: list[dict], name, day_no: int) -> tuple[dict, int, dict] | None:
+    """(day, index, objection) of the objected stop the model wants to replace: by name, else by day."""
+    spots = [
+        (d, idx, o)
+        for o in objections for d in days if d["day"] == o["day"]
+        for idx, i in enumerate(d["items"]) if i["name"].casefold() == o["name"].casefold()
+    ]
+    wanted = name.strip().casefold() if isinstance(name, str) else ""
+    by_name = (s for s in spots if s[2]["name"].casefold() == wanted)
+    by_day = (s for s in spots if s[0]["day"] == day_no)
+    return next(by_name, None) or next(by_day, None)
 
 
 async def revise(
     trip: Trip, days: list[dict], objections: list[dict], pois: dict[str, list[dict]] | None = None
 ) -> tuple[str, list[dict], LLMResult]:
     """Yalnız etiraz olunan item-ları əvəz edir; days siyahısının yenilənmiş kopyasını qaytarır."""
+    avoid = list(trip.avoid or [])
     data, llm = await ask_json(
         prompts.INTEREST_SYSTEM,
         prompts.interest_revise(
             trip.city, trip.currency, objections, trip.language, pois_text=prompts.poi_block(pois or {}),
-            must_visit=list(trip.must_visit or []), avoid=list(trip.avoid or []),
+            must_visit=list(trip.must_visit or []), avoid=avoid,
         ),
         max_tokens=800,
     )
-    say = str(data.get("say", prompts.msg(trip.language, "say_revise_default"))).strip()
 
     new_days = [{"day": d["day"], "items": list(d["items"])} for d in days]
-    for rep in data.get("replacements", []):
-        item = _normalize_item(rep.get("item", {}))
-        if item is None:
+    for rep in _dicts(data.get("replacements")):
+        item = _normalize_item(rep.get("item"))
+        spot = _find_objected(new_days, objections, rep.get("replace"), int(_number(rep.get("day"), 0)))
+        if item is None or spot is None or _excluded(item, avoid):
             continue
-        try:
-            day_no = int(rep.get("day", 0))
-            old_name = str(rep.get("replace", "")).strip().lower()
-        except (TypeError, ValueError):
-            continue
-        for d in new_days:
-            if d["day"] != day_no:
-                continue
-            # eyni gündə dublikat yer yaranmasın
-            if any(x["name"].lower() == item["name"].lower() for x in d["items"]):
-                break
-            for idx, existing in enumerate(d["items"]):
-                if existing["name"].lower() == old_name:
-                    d["items"][idx] = item
-                    break
-            else:
-                # ad tam uyğun gəlməsə, etiraz olunan item-ı adına görə tapmağa çalışırıq
-                obj_names = {o["name"].lower() for o in objections if o["day"] == day_no}
-                for idx, existing in enumerate(d["items"]):
-                    if existing["name"].lower() in obj_names:
-                        d["items"][idx] = item
-                        break
-    return say, new_days, llm
+        day, idx, objection = spot
+        if any(i["name"].casefold() == item["name"].casefold() for d in new_days for i in d["items"]):
+            continue  # already in the trip
+        if "target" in objection and item["est_cost"] >= day["items"][idx]["est_cost"]:
+            continue  # asked for something cheaper
+        day["items"][idx] = item
+    return _say(data, trip.language, "say_revise_default"), new_days, llm

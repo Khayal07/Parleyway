@@ -38,8 +38,123 @@ def test_normalize_days_all_empty_raises():
         interest.normalize_days([], 2)
 
 
-def make_trip():
-    return Trip(city="Rome", budget=100.0, travelers=1, currency="USD", language="en", interests=[])
+@pytest.mark.parametrize("raw, cost, minutes", [
+    ({"est_cost": None, "duration_min": None}, 0, 90),
+    ({"est_cost": "free", "duration_min": "90 min"}, 0, 90),
+    ({"est_cost": "€15", "duration_min": "1.5"}, 15, 15),
+    ({"est_cost": "15-20", "duration_min": "120"}, 15, 120),
+    ({"est_cost": "1,500 JPY"}, 1500, 90),
+    ({"est_cost": "12,50"}, 12.5, 90),
+    ({"est_cost": float("inf"), "duration_min": float("inf")}, 0, 90),
+    ({"est_cost": 6_000_000}, interest.MAX_COST, 90),
+    ({"est_cost": ["?"], "duration_min": {}}, 0, 90),
+])
+def test_sloppy_numbers_do_not_lose_the_place(raw, cost, minutes):
+    item = interest._normalize_item({"name": "X", **raw})
+    assert (item["est_cost"], item["duration_min"]) == (cost, minutes)
+
+
+@pytest.mark.parametrize("lat, lon", [(float("nan"), 12.5), ("x", 12.5), (91, 12.5), (41.9, None)])
+def test_impossible_coordinates_are_ignored(lat, lon):
+    item = interest._normalize_item({"name": "X", "lat": lat, "lon": lon})
+    assert item["llm_lat"] is None and item["llm_lon"] is None
+
+
+@pytest.mark.parametrize("raw", [None, "Colosseum", {"name": None}, {"name": ""}, {"name": " \x00 "}, {"name": 5}])
+def test_item_without_a_usable_name_is_skipped(raw):
+    assert interest._normalize_item(raw) is None
+
+
+def test_control_characters_are_removed_from_names():
+    assert interest._normalize_item({"name": "Trevi\x00\n Fountain"})["name"] == "Trevi Fountain"
+
+
+def names_per_day(raw_days, num_days=2, **kwargs):
+    return [[i["name"] for i in d["items"]] for d in interest.normalize_days(raw_days, num_days, **kwargs)]
+
+
+@pytest.mark.parametrize("first, second", [
+    (1, 2), ("1", "2"), ("Day 1", "Day 2"), ("1.0", "2.0"), (0, 1), (None, None), (1, 1),
+])
+def test_day_numbers_the_model_may_send(first, second):
+    raw = [{"day": first, "items": [{"name": "A"}]}, {"day": second, "items": [{"name": "B"}]}]
+    assert names_per_day(raw) == [["A"], ["B"]]
+
+
+def test_broken_parts_of_a_plan_do_not_cost_the_rest():
+    raw = ["text", None, {"day": 1, "items": None}, {"day": 2, "items": ["text", None, {"name": "B"}]}]
+    assert names_per_day(raw) == [[], ["B"]]
+
+
+@pytest.mark.parametrize("raw_days", [None, {"1": []}, "text"])
+def test_days_that_are_not_a_list(raw_days):
+    with pytest.raises(AgentError):
+        interest.normalize_days(raw_days, 2)
+    assert names_per_day(raw_days, allow_empty=True) == [[], []]
+
+
+def test_a_place_appears_once_in_the_trip():
+    raw = [{"day": 1, "items": [{"name": "A"}, {"name": "a"}]}, {"day": 2, "items": [{"name": "A"}, {"name": "B"}]}]
+    assert names_per_day(raw) == [["A"], ["B"]]
+
+
+def test_excluded_places_are_removed_even_if_the_model_adds_them():
+    raw = [{"day": 1, "items": [{"name": "Tokyo Skytree Town"}, {"name": "Çemberlitaş Sütunu"}, {"name": "Ueno"}]}]
+    assert names_per_day(raw, 1, avoid=["tokyo skytree", "cemberlitas sutunu"]) == [["Ueno"]]
+
+
+def test_must_visit_is_recognised_by_name_or_by_the_users_wording():
+    raw = [{"day": 1, "items": [
+        {"name": "Colosseo", "for": "Colosseum"}, {"name": "Trevi Fountain"}, {"name": "Pantheon", "for": "Louvre"},
+    ]}]
+    (day,) = interest.normalize_days(raw, 1, must_visit=["Colosseum", "Trevi"])
+    assert [i.get("must_visit") for i in day["items"]] == ["Colosseum", "Trevi", None]
+
+
+def make_trip(**fields):
+    return Trip(city="Rome", budget=100.0, travelers=1, currency="USD", language="en", interests=[], **fields)
+
+
+@pytest.mark.parametrize("say", [None, "", 5])
+async def test_missing_say_gets_the_default_text(monkeypatch, say):
+    async def fake_ask_json(system, user, max_tokens, temperature=0.7):
+        return {"say": say, "days": [{"day": 1, "items": [{"name": "Colosseum"}]}]}, None
+
+    monkeypatch.setattr(interest, "ask_json", fake_ask_json)
+    text, *_ = await interest.propose(make_trip(), 1)
+    assert text == prompts.msg("en", "say_propose_default")
+
+
+async def revise_with(monkeypatch, replacements, items, objections, **trip_fields):
+    async def fake_ask_json(system, user, max_tokens, temperature=0.7):
+        return {"say": "ok", "replacements": replacements}, None
+
+    monkeypatch.setattr(interest, "ask_json", fake_ask_json)
+    days = [{"day": n, "items": day} for n, day in enumerate(items, start=1)]
+    _, new_days, _ = await interest.revise(make_trip(**trip_fields), days, objections)
+    return [[i["name"] for i in d["items"]] for d in new_days]
+
+
+DINNER = [[make_item(name="Dinner", est_cost=50), make_item(name="Park", est_cost=0)], [make_item(name="Museum")]]
+TOO_EXPENSIVE = [{"day": 1, "name": "Dinner", "reason": "too expensive", "target": 20}]
+
+
+@pytest.mark.parametrize("replacements", [
+    None, "text", [None, "x"], [{"day": 1}],
+    [{"day": 1, "replace": "Dinner", "item": {"name": "Caviar", "est_cost": 80}}],  # costs more
+    [{"day": 1, "replace": "Dinner", "item": {"name": "museum", "est_cost": 5}}],  # already on day 2
+    [{"day": 1, "replace": "Dinner", "item": {"name": "Hard Rock Cafe", "est_cost": 5}}],  # excluded by the user
+    [{"day": 2, "replace": "Museum", "item": {"name": "Other", "est_cost": 5}}],  # nobody objected to it
+])
+async def test_useless_replacements_change_nothing(monkeypatch, replacements):
+    names = await revise_with(monkeypatch, replacements, DINNER, TOO_EXPENSIVE, avoid=["Hard Rock Cafe"])
+    assert names == [["Dinner", "Park"], ["Museum"]]
+
+
+async def test_replacement_finds_its_stop_when_the_day_is_wrong(monkeypatch):
+    replacements = [{"day": "two", "replace": "dinner", "item": {"name": "Street food", "est_cost": "8"}}]
+    names = await revise_with(monkeypatch, replacements, DINNER, TOO_EXPENSIVE)
+    assert names == [["Street food", "Park"], ["Museum"]]
 
 
 def test_parse_hotel_nightly():

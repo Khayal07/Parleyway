@@ -35,7 +35,7 @@ def test_hotel_change_transfer_is_in_the_lodging_transfers():
 def test_every_day_starts_and_ends_at_its_hotel():
     ctx = ctx_for(6, hotels=(HOTEL, HOTEL_FAR), base_list=TWO_BASES)
     stop_far = item("Villa", FAR[0] + 0.01, FAR[1])
-    tl = bases.simulate_day(ctx, 5, [stop_far], gap=0, unknown_travel=0)
+    tl = bases.simulate_day(ctx, 5, [stop_far])
     hotel = (ctx.stays[1]["lat"], ctx.stays[1]["lon"])
     leg = bases.travel_minutes(hotel, (stop_far["lat"], stop_far["lon"]))
     assert tl.base == 1 and tl.events == []

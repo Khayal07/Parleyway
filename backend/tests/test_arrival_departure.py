@@ -3,6 +3,7 @@
 from app.agents import bases
 
 from .bases_helpers import AIRPORT, CENTER, ctx_for, item, kinds, near
+from .conftest import make_item
 
 
 def three_days(day1, day2=None, day3=None):
@@ -58,6 +59,9 @@ def test_afternoon_arrival_keeps_two_light_stops_near_the_hotel():
 def test_morning_arrival_is_a_bag_drop():
     tl = bases.simulate_day(ctx_for(3, arrival="11:00", departure="20:00"), 1, [near("A")])
     assert kinds(tl) == ["arrival", "bag_drop"]
+    # Landed at 13:30, at the hotel after 14:00: the room is ready
+    later = bases.simulate_day(ctx_for(3, arrival="13:30", departure="20:00"), 1, [near("A")])
+    assert kinds(later) == ["arrival", "check_in"]
 
 
 def test_last_day_check_out_stops_bag_pickup_then_airport():
@@ -93,6 +97,27 @@ def test_early_flight_leaves_the_last_day_empty():
     assert moved and moved[0]["to_day"] == 2
 
 
+def early_flight_times(flight):
+    ctx = ctx_for(3, arrival="10:00", departure=flight)
+    check_out, pickup, departure = bases.simulate_day(ctx, 3, []).events
+    return check_out, pickup, departure
+
+
+def test_early_flight_means_an_early_check_out():
+    """The timetable used to send people to the airport at 10:50 for a 09:00 flight."""
+    for flight, airport_by in (("09:00", "06:30"), ("11:00", "08:30"), ("13:00", "10:30")):
+        check_out, pickup, departure = early_flight_times(flight)
+        assert departure["airport_by"] == airport_by
+        assert check_out["time"] < pickup["time"] < departure["time"] < airport_by < flight
+
+
+def test_flight_after_midnight_means_leaving_the_evening_before():
+    check_out, pickup, departure = early_flight_times("01:00")
+    assert departure["airport_by"] == "22:30"
+    assert all(e["previous_day"] for e in (check_out, pickup, departure))
+    assert "previous_day" not in early_flight_times("09:00")[0]
+
+
 def test_overflow_without_room_is_dropped():
     ctx = ctx_for(2, arrival="19:00", departure="20:00")
     days = [{"day": 1, "items": [near("A")]}, {"day": 2, "items": []}]
@@ -100,11 +125,45 @@ def test_overflow_without_room_is_dropped():
     assert moved == [] and dropped == ["A"]
 
 
+def test_weekend_trip_keeps_a_stop_across_town_when_there_is_time():
+    ctx = ctx_for(2, arrival="10:00", departure="20:00")
+    days = [{"day": 1, "items": [item("Across town", 41.95, 12.49)]}, {"day": 2, "items": []}]  # ~5.5 km
+    days, moved, dropped = bases.fit_days(days, ctx)
+    assert [i["name"] for i in days[0]["items"]] == ["Across town"]
+    assert moved == [] and dropped == []
+
+
+def test_stop_with_unknown_location_stays_on_day_one():
+    ctx = ctx_for(3, arrival="10:00", departure="20:00")
+    days, moved, dropped = bases.fit_days(three_days([make_item(name="Somewhere")]), ctx)
+    assert [i["name"] for i in days[0]["items"]] == ["Somewhere"]
+    assert moved == [] and dropped == []
+
+
+def test_must_visit_place_is_kept_before_nearer_ones():
+    ctx = ctx_for(2, arrival="10:00", departure="20:00")
+    must = {**near("Must", 4), "must_visit": "Must"}
+    days = [{"day": 1, "items": [near("A", 0), near("B", 1), must]}, {"day": 2, "items": []}]
+    days, _, dropped = bases.fit_days(days, ctx)
+    assert {i["name"] for i in days[0]["items"]} == {"Must", "A"}
+    assert dropped == ["B"]
+
+
+def test_nightlife_waits_for_the_evening():
+    ctx = ctx_for(3, arrival="10:00", departure="20:00")
+    tl = bases.simulate_day(ctx, 2, [item("Club", *CENTER, minutes=180, category="nightlife"), near("Museum")])
+    assert [i["name"] for i in tl.items] == ["Museum", "Club"]
+    assert tl.starts[1] == bases.NIGHTLIFE_FROM_MIN
+    assert tl.fits  # 22:00 is fine for a club
+
+
 def test_no_airport_means_no_transfers():
     ctx = ctx_for(3, arrival="14:00", departure="20:00", airport=None)
     assert ctx.transfers == []
     first = bases.simulate_day(ctx, 1, [near("A")])
     assert first.events[0] == {"kind": "arrival", "at": "start", "time": "14:00"}
+    # Leaving the plane and the way into town take time even when the airport is unknown
+    assert first.events[1]["time"] == "15:30"
     last = bases.simulate_day(ctx, 3, [])
     assert "airport_by" not in last.events[-1] and "km" not in last.events[-1]
 
@@ -127,6 +186,15 @@ def test_one_day_trip_with_times_uses_the_city_centre():
     assert tl.events[-1]["airport_by"] == "18:30"
 
 
+def test_no_free_time_between_a_late_landing_and_an_early_flight():
+    def free(arrival, departure, days):
+        return bases.has_free_time(bases.resolve_times(arrival, departure, days), days)
+
+    assert not free("19:00", None, 1)
+    assert not free("19:30", "12:00", 2)
+    assert free("19:30", "12:00", 3) and free("10:00", "12:00", 2) and free(None, None, 1)
+
+
 def test_one_day_trip_with_only_a_departure_time():
     ctx = ctx_for(1, departure="16:00")
     tl = bases.simulate_day(ctx, 1, [near("A")])
@@ -146,7 +214,7 @@ def test_sightseeing_never_starts_at_the_airport():
 def test_day_length_counts_hotel_legs_both_ways():
     ctx = ctx_for(3, arrival="10:00", departure="20:00")
     stop = item("Out of town", CENTER[0], CENTER[1] + 0.15)  # ~12 km east
-    tl = bases.simulate_day(ctx, 2, [stop], gap=0, unknown_travel=0)
+    tl = bases.simulate_day(ctx, 2, [stop])
     one_way = tl.starts[0] - bases.DAY_START_MIN
     assert one_way > 30
     assert tl.travel_min == 2 * one_way

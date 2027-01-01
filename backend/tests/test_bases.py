@@ -104,6 +104,21 @@ def test_never_more_than_two_bases():
     assert len(result) <= 2
 
 
+def test_days_without_stops_never_form_a_base():
+    """Late landing, early flight and one stop far out used to crash the whole plan."""
+    days = [day(1, CENTER, 0), day(2, CENTER), day(3, FAR, 1), day(4, CENTER), day(5, CENTER), day(6, CENTER, 0)]
+    for airport in (None, {"name": "Airport", "lat": CENTER[0], "lon": CENTER[1]}):
+        ordered, result = bases.plan_bases(days, 6, CENTER, airport)
+        assert ordered == days and len(result) == 1
+
+
+def test_empty_first_and_last_day_keep_their_place():
+    days = [day(1, CENTER, 0), day(2, FAR), day(3, CENTER), day(4, FAR), day(5, CENTER), day(6, CENTER, 0)]
+    ordered, result = bases.plan_bases(days, 6, CENTER)
+    assert len(result) == 2
+    assert ordered[0]["items"] == [] and ordered[-1]["items"] == []
+
+
 def test_same_input_same_answer():
     days = layout(CENTER, FAR, CENTER, FAR, CENTER, FAR)
     assert bases.plan_bases(days, 6, CENTER) == bases.plan_bases(days, 6, CENTER)
@@ -121,6 +136,11 @@ def test_pick_hotel_is_the_closest_one():
 def test_pick_hotel_without_hotels_is_an_unnamed_spot_at_the_centre():
     hotel = bases.pick_hotel({"lat": CENTER[0], "lon": CENTER[1]}, [])
     assert hotel == {"name": None, "lat": CENTER[0], "lon": CENTER[1]}
+
+
+def test_hotel_in_another_part_of_town_is_not_used():
+    hotels = [{"name": "Central Hotel", "lat": CENTER[0], "lon": CENTER[1]}]
+    assert bases.pick_hotel({"lat": FAR[0], "lon": FAR[1]}, hotels)["name"] is None
 
 
 def test_stays_split_nights_and_dates():
