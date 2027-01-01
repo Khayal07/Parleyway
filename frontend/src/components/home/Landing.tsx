@@ -93,7 +93,7 @@ export default function Landing({ onStart, onWatch, covered }: Props) {
         </h1>
         <p className="m lead" data-avoid="">{t.landing.sub}</p>
         <div className="acts">
-          <Glass as="button" className="pill primary" onClick={onStart}>
+          <Glass as="button" className="pill primary" onClick={onStart} data-avoid="">
             {t.landing.plan}
           </Glass>
         </div>
