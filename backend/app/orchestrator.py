@@ -18,7 +18,7 @@ from .agents.logistics import haversine_km
 from .config import settings
 from .db import get_sessionmaker
 from .llm import prompts
-from .llm.client import LLMResult
+from .llm.client import LLMError, LLMResult
 from .llm.prompts import msg
 from .models import AgentMessage, Itinerary, Trip
 from .services.geocode import geocode, geocode_near
@@ -164,12 +164,13 @@ async def run_trip_planning(trip_id: uuid.UUID, sessionmaker=None) -> None:
             # Hard ceiling below the hosting limit, so a slow provider fails the trip cleanly
             # instead of the platform killing the function mid-write
             await asyncio.wait_for(_run(session, trip), timeout=settings.planning_timeout_s)
-        except Exception:
+        except Exception as e:
             logger.exception("Planlaşdırma xətası (trip=%s)", trip_id)
+            reason = "stopped_model" if isinstance(e, LLMError) else "stopped_generic"
             # Xəta bildirişi özü də çökə bilər (bağlantı itib) — status "failed" hər halda qoyulmalıdır
             try:
                 await session.rollback()
-                await emit(session, trip_id, "system", 0, "info", msg(lang, "stopped_generic"))
+                await emit(session, trip_id, "system", 0, "info", msg(lang, reason))
             except Exception:
                 logger.exception("Xəta mesajı yazıla bilmədi (trip=%s)", trip_id)
             try:

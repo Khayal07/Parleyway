@@ -8,6 +8,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import orchestrator as orch
+from app.llm.client import LLMError
 from app.models import AgentMessage, Itinerary, Trip
 
 from .conftest import make_item
@@ -377,6 +378,24 @@ async def test_second_area_gets_its_own_hotel_search(session, patched):
     itinerary = (await session.execute(select(Itinerary).where(Itinerary.trip_id == trip.id))).scalar_one()
     assert len(asked) == 2
     assert {s["name"] for s in itinerary.lodging["stays"]} == {"Hotel 1", "Hotel 2"}
+
+
+async def test_user_hears_that_the_models_are_down(engine, patched):
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def no_answer(session, trip):
+        raise LLMError("openai", "http_500", "the provider's own words")
+
+    patched.setattr(orch, "_run", no_answer)
+    async with maker() as s:
+        trip = make_trip()
+        s.add(trip)
+        await s.commit()
+    await orch.run_trip_planning(trip.id, maker)
+    async with maker() as s:
+        last = (await contents(s, trip.id))[-1]
+        assert last.startswith("The AI models are not answering") and "own words" not in last
+        assert (await s.get(Trip, trip.id)).status == "failed"
 
 
 async def test_user_hears_about_a_failure_after_a_database_error(engine, patched):
