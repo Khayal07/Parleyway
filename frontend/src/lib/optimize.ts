@@ -59,7 +59,8 @@ export function optimizeForBudget(
     for (const d of days) {
       if (d.items.length <= 1) continue;
       for (const it of d.items) {
-        if (it.category === "food" || isMustVisit(it, trip)) continue;
+        // A free place saves nothing
+        if (it.est_cost <= 0 || it.category === "food" || isMustVisit(it, trip)) continue;
         if (!best || it.est_cost > best.item.est_cost) best = { items: d.items, item: it };
       }
     }

@@ -23,3 +23,8 @@ test.each([
 test.each(["Art", "", "???"])("%j does not protect everything", (wanted) => {
   expect(removed([wanted], item("Party boat", { est_cost: 30 }), item("Park"))).toEqual(["Party boat"]);
 });
+
+test("a free place is never taken out: that saves nothing", () => {
+  const lunch = item("Lunch", { category: "food" }); // stays, so the plan never gets as cheap as asked
+  expect(removed([], item("Park", { est_cost: 0 }), item("Tower"), lunch)).toEqual(["Tower"]);
+});

@@ -2,6 +2,8 @@ import type { Itinerary, Trip } from "../types";
 import type { LiveProposal } from "../hooks/useLivePoints";
 import { lodgingParts } from "./lodging";
 
+// Exact to the cent: whoever shows an amount rounds it, rounding earlier makes a plan that costs
+// exactly the budget look over it
 export interface BudgetAllocation {
   lodging: number;
   transfers: number; // airport / hotel-change taxis (estimates)
@@ -12,6 +14,9 @@ export interface BudgetAllocation {
   budget: number;
   over: boolean;
 }
+
+// Adding prices leaves dust like 500.00000000000006
+const toCents = (n: number) => Math.round(n * 100) / 100;
 
 // est_cost adambaşınadır: cəm = Σ(items)×nəfər + otel + transferlər (backend budget agenti ilə eyni düstur)
 function allocate(
@@ -27,15 +32,15 @@ function allocate(
     if (it.category === "food") food += it.est_cost;
     else fun += it.est_cost;
   }
-  food = Math.round(food * travelers);
-  fun = Math.round(fun * travelers);
-  const spent = lodging + transfers + food + fun;
+  food = toCents(food * travelers);
+  fun = toCents(fun * travelers);
+  const spent = toCents(lodging + transfers + food + fun);
   return {
     lodging,
     transfers,
     food,
     fun,
-    reserve: budget - spent,
+    reserve: toCents(budget - spent),
     spent,
     budget,
     over: spent > budget,

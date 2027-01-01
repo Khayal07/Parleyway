@@ -21,8 +21,10 @@ export function useBudgetSim(
   const range = useMemo(() => {
     if (!itinerary) return null;
     const { lodging, transfers, food, spent } = budgetFromItinerary(itinerary, trip);
-    // Hotels, transfers and food are never trimmed by the simulator
-    return { min: Math.round(lodging + transfers + food), max: Math.max(trip.budget, Math.round(spent)), spent };
+    // Hotels, transfers and food are never trimmed by the simulator. The start is rounded up: a few
+    // cents below the price of the plan would already take a stop out
+    const start = Math.ceil(spent);
+    return { min: Math.round(lodging + transfers + food), max: Math.max(trip.budget, start), start };
   }, [itinerary, trip]);
 
   const preview = useMemo(
@@ -53,7 +55,7 @@ export function useBudgetSim(
   return {
     target,
     setTarget,
-    open: () => range && setTarget(Math.round(range.spent)),
+    open: () => range && setTarget(range.start),
     close,
     range,
     preview,
