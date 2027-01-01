@@ -1,9 +1,14 @@
 import { useState } from "react";
 import { INTEREST_KEYS, useT } from "../i18n";
+import { fill } from "../lib/lodging";
 import type { TripInput } from "../types";
 
+// Same limits as the backend (schemas.py)
 const MAX_DAYS = 7;
 const MAX_PLACES = 5;
+const MAX_PLACE_LENGTH = 80;
+const MAX_CITY_LENGTH = 100;
+const MAX_BUDGET = 10_000_000;
 const PACES = ["relaxed", "normal", "intense"] as const;
 
 // Sətir-sətir yer siyahısı → təmizlənmiş massiv
@@ -13,47 +18,56 @@ const parsePlaces = (text: string) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
+/** Today where the user is, as a date field wants it (toISOString alone would be the day in UTC). */
+function today(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
 interface Props {
+  defaults?: TripInput; // what was typed for a trip that failed
   onSubmit: (input: Omit<TripInput, "language">) => void;
   busy: boolean;
 }
 
-export default function TripForm({ onSubmit, busy }: Props) {
+export default function TripForm({ defaults, onSubmit, busy }: Props) {
   const t = useT();
-  const [city, setCity] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [budget, setBudget] = useState("");
-  const [currency, setCurrency] = useState("USD");
-  const [travelers, setTravelers] = useState(2);
-  const [interests, setInterests] = useState<string[]>([]);
-  const [mustVisitText, setMustVisitText] = useState("");
-  const [avoidText, setAvoidText] = useState("");
-  const [pace, setPace] = useState<(typeof PACES)[number]>("normal");
-  const [arrivalTime, setArrivalTime] = useState("");
-  const [departureTime, setDepartureTime] = useState("");
-  const [error, setError] = useState("");
+  const [city, setCity] = useState(defaults?.city ?? "");
+  const [startDate, setStartDate] = useState(defaults?.start_date ?? "");
+  const [endDate, setEndDate] = useState(defaults?.end_date ?? "");
+  const [budget, setBudget] = useState(String(defaults?.budget ?? ""));
+  const [currency, setCurrency] = useState(defaults?.currency ?? "USD");
+  const [travelers, setTravelers] = useState(String(defaults?.travelers ?? 2));
+  const [interests, setInterests] = useState<string[]>(defaults?.interests ?? []);
+  const [mustVisitText, setMustVisitText] = useState((defaults?.must_visit ?? []).join("\n"));
+  const [avoidText, setAvoidText] = useState((defaults?.avoid ?? []).join("\n"));
+  const [pace, setPace] = useState(defaults?.pace ?? "normal");
+  const [arrivalTime, setArrivalTime] = useState(defaults?.arrival_time ?? "");
+  const [departureTime, setDepartureTime] = useState(defaults?.departure_time ?? "");
+  const [error, setError] = useState<{ key: "errDates" | "errMaxDays" | "errMaxPlaces" | "errLongPlace"; n?: number }>();
 
   const toggleInterest = (i: string) =>
     setInterests((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
+    setError(undefined);
     const days = (new Date(endDate).getTime() - new Date(startDate).getTime()) / 86400000 + 1;
-    if (isNaN(days) || days < 1) return setError(t.errDates);
-    if (days > MAX_DAYS) return setError(t.errMaxDays.replace("{n}", String(MAX_DAYS)));
+    if (isNaN(days) || days < 1) return setError({ key: "errDates" });
+    if (days > MAX_DAYS) return setError({ key: "errMaxDays", n: MAX_DAYS });
     const mustVisit = parsePlaces(mustVisitText);
     const avoid = parsePlaces(avoidText);
     if (mustVisit.length > MAX_PLACES || avoid.length > MAX_PLACES)
-      return setError(t.errMaxPlaces.replace("{n}", String(MAX_PLACES)));
+      return setError({ key: "errMaxPlaces", n: MAX_PLACES });
+    if ([...mustVisit, ...avoid].some((name) => name.length > MAX_PLACE_LENGTH))
+      return setError({ key: "errLongPlace", n: MAX_PLACE_LENGTH });
     onSubmit({
       city: city.trim(),
       start_date: startDate,
       end_date: endDate,
       budget: Number(budget),
       currency,
-      travelers,
+      travelers: Number(travelers),
       interests,
       must_visit: mustVisit,
       avoid,
@@ -79,17 +93,17 @@ export default function TripForm({ onSubmit, busy }: Props) {
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <label className={label} htmlFor="city">{t.city}</label>
-          <input id="city" className={field} required minLength={2} placeholder={t.cityPlaceholder}
+          <input id="city" className={field} required minLength={2} maxLength={MAX_CITY_LENGTH} placeholder={t.cityPlaceholder}
             value={city} onChange={(e) => setCity(e.target.value)} />
         </div>
         <div>
           <label className={label} htmlFor="start">{t.startDate}</label>
-          <input id="start" type="date" className={field} required
+          <input id="start" type="date" className={field} required min={today()}
             value={startDate} onChange={(e) => setStartDate(e.target.value)} />
         </div>
         <div>
           <label className={label} htmlFor="end">{t.endDate}</label>
-          <input id="end" type="date" className={field} required
+          <input id="end" type="date" className={field} required min={startDate || today()}
             value={endDate} onChange={(e) => setEndDate(e.target.value)} />
         </div>
         <div>
@@ -106,7 +120,7 @@ export default function TripForm({ onSubmit, busy }: Props) {
         <div>
           <label className={label} htmlFor="budget">{t.budget}</label>
           <div className="flex gap-2">
-            <input id="budget" type="number" min={1} className={field} required placeholder="500"
+            <input id="budget" type="number" min={1} max={MAX_BUDGET} className={field} required placeholder="500"
               value={budget} onChange={(e) => setBudget(e.target.value)} />
             <select
               aria-label={t.currency}
@@ -120,7 +134,7 @@ export default function TripForm({ onSubmit, busy }: Props) {
         <div>
           <label className={label} htmlFor="travelers">{t.travelers}</label>
           <input id="travelers" type="number" min={1} max={20} className={field} required
-            value={travelers} onChange={(e) => setTravelers(Number(e.target.value))} />
+            value={travelers} onChange={(e) => setTravelers(e.target.value)} />
         </div>
         <div className="sm:col-span-2">
           <span className={label}>{t.interests}</span>
@@ -188,7 +202,11 @@ export default function TripForm({ onSubmit, busy }: Props) {
         </div>
       </div>
 
-      {error && <p className="mt-4 text-sm text-alert">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-alert">
+          {fill(t[error.key], { n: error.n ?? "" })}
+        </p>
+      )}
 
       <button
         type="submit" disabled={busy}

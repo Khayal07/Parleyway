@@ -13,28 +13,25 @@ interface Props {
 export default function ConflictBadge({ conflicts }: Props) {
   const t = useT();
   const reduced = useReducedMotion();
-  const [view, setView] = useState<{ msgId: number; state: "open" | "resolved" } | null>(null);
+  const [shownId, setShownId] = useState<number | null>(null);
 
   const lastOpen = [...conflicts].reverse().find((c) => !c.resolved);
-  const tracked = view ? conflicts.find((c) => c.msgId === view.msgId) : undefined;
+  const shown = conflicts.find((c) => c.msgId === shownId);
+  const open = !shown?.resolved;
 
   useEffect(() => {
-    if (lastOpen) setView({ msgId: lastOpen.msgId, state: "open" });
+    if (lastOpen) setShownId(lastOpen.msgId);
   }, [lastOpen?.msgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (view?.state === "open" && tracked?.resolved) {
-      setView({ msgId: view.msgId, state: "resolved" });
-      const id = setTimeout(() => setView(null), 4000);
-      return () => clearTimeout(id);
-    }
-  }, [view, tracked?.resolved]);
-
-  const open = view?.state === "open";
+    if (open) return;
+    const id = setTimeout(() => setShownId(null), 4000);
+    return () => clearTimeout(id);
+  }, [shownId, open]);
 
   return (
     <AnimatePresence>
-      {view && (
+      {shown && (
         <motion.div
           initial={reduced ? false : { opacity: 0, y: -6 }}
           animate={{
@@ -66,8 +63,8 @@ export default function ConflictBadge({ conflicts }: Props) {
                 {open ? "⚠" : "✓"}
               </motion.span>
             </AnimatePresence>
-            {open ? t.conflictDetected : t.consensusReached}
-            {tracked && <span className="font-normal opacity-70">R{tracked.round}</span>}
+            {open ? t.conflict[shown.agent] : t.consensusReached}
+            <span className="font-normal opacity-70">R{shown.round}</span>
           </div>
         </motion.div>
       )}

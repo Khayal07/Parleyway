@@ -4,20 +4,35 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap } from "react-leaflet";
 import { useT } from "../i18n";
 import type { LivePoint } from "../hooks/useLivePoints";
+import { dayColor } from "../lib/dayColors";
 import { fill, hotelPoint, isV2, placeLabel, transferLines } from "../lib/lodging";
+import type { MapPadding } from "../lib/mapPadding";
 import type { Itinerary } from "../types";
 import PoiThumb from "./PoiThumb";
-
-// Gün palitrası — işıqlı xəritədə oxunan tünd tonlar; HUD/ItineraryPanel ilə paylaşılır
-export const DAY_COLORS = ["#9a6a10", "#33568f", "#7b4bab", "#1f7a4d", "#b03052"];
 
 // OpenStreetMap standart plitələri — açar tələb etmir (CARTO basemaps artıq açar istəyir)
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const TILE_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
+// Leaflet rebuilds a marker when its icon object changes, so the same look keeps the same object
+function cached<Look extends unknown[]>(make: (...look: Look) => L.DivIcon) {
+  const icons = new Map<string, L.DivIcon>();
+  return (...look: Look): L.DivIcon => {
+    const key = look.join("|");
+    const icon = icons.get(key) ?? make(...look);
+    icons.set(key, icon);
+    return icon;
+  };
+}
+
+// The pins show only a number or a letter; a screen reader gets the name of the place
+const named = (name: string): L.LeafletEventHandlerFnMap => ({
+  add: (e) => (e.target as L.Marker).getElement()?.setAttribute("aria-label", name),
+});
+
 // isNew: marker ilk dəfə görünür — yumşaq düşmə (geo-drop)
-function numberIcon(color: string, n: number, isNew: boolean) {
+const numberIcon = cached((color: string, n: number, isNew: boolean) => {
   const pin =
     `<div class="${isNew ? "geo-drop" : ""}" style="background:${color};color:#fff;width:26px;height:26px;border-radius:50% 50% 50% 0;` +
     `transform:rotate(-45deg);display:flex;align-items:center;justify-content:center;` +
@@ -29,10 +44,10 @@ function numberIcon(color: string, n: number, isNew: boolean) {
     iconSize: [26, 26],
     iconAnchor: [13, 26],
   });
-}
+});
 
 // Danışıq zamanı düşən aralıq nöqtələr — oxra, nömrəsiz
-function liveIcon(isNew: boolean) {
+const liveIcon = cached((isNew: boolean) => {
   const dot =
     `<div class="${isNew ? "geo-drop" : ""}" style="width:12px;height:12px;border-radius:50%;background:#9a6a10;` +
     `border:2px solid #fff;box-shadow:0 1px 3px rgb(15 23 42 / .35)"></div>`;
@@ -42,38 +57,38 @@ function liveIcon(isNew: boolean) {
     iconSize: [12, 12],
     iconAnchor: [6, 6],
   });
-}
+});
 
 // Otel bazası — kvadrat ink-blue pin "H" (iki baza olanda H1/H2); nömrəli dayanacaqlardan fərqlənir
-function hotelIcon(label: string, dimmed: boolean) {
+const hotelIcon = cached((label: string, dimmed: boolean) => {
   const html =
     `<div style="background:${dimmed ? "#b3bac7" : "var(--color-accent)"};color:#fff;min-width:24px;height:24px;` +
     `padding:0 4px;border-radius:5px;display:flex;align-items:center;justify-content:center;` +
     `border:2px solid #fff;box-shadow:0 1px 4px rgb(15 23 42 / .35);` +
     `font:600 11px 'IBM Plex Mono',monospace">${label}</div>`;
   return L.divIcon({ className: "", html, iconSize: [24, 24], iconAnchor: [12, 12] });
-}
+});
 
 // Aeroport — dairəvi ink nişan, təyyarə simvolu
-function airportIcon() {
-  const html =
+const AIRPORT_ICON = L.divIcon({
+  className: "",
+  html:
     `<div style="background:var(--color-ink);color:#fff;width:26px;height:26px;border-radius:50%;` +
     `display:flex;align-items:center;justify-content:center;border:2px solid #fff;` +
-    `box-shadow:0 1px 4px rgb(15 23 42 / .35);font:14px/1 sans-serif">✈</div>`;
-  return L.divIcon({ className: "", html, iconSize: [26, 26], iconAnchor: [13, 13] });
-}
-
-const AIRPORT_ICON = airportIcon();
+    `box-shadow:0 1px 4px rgb(15 23 42 / .35);font:14px/1 sans-serif">✈</div>`,
+  iconSize: [26, 26],
+  iconAnchor: [13, 13],
+});
 
 // Marşrutu "gəzən" canlı marker — nəbz halqalı oxra nöqtə
-function travelerIcon() {
-  const html =
+const TRAVELER_ICON = L.divIcon({
+  className: "",
+  html:
     `<div class="route-traveler"><span class="route-traveler-ring"></span>` +
-    `<span class="route-traveler-dot"></span></div>`;
-  return L.divIcon({ className: "", html, iconSize: [22, 22], iconAnchor: [11, 11] });
-}
-
-const TRAVELER_ICON = travelerIcon();
+    `<span class="route-traveler-dot"></span></div>`,
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+});
 const SEGMENT_MS = 850; // hər dayanacaqlar arası keçid müddəti
 
 // Marker-i marşrut boyunca ardıcıl dayanacaqlar arasında animasiya edir;
@@ -144,20 +159,54 @@ function RoutePlayer({
 function FitBounds({
   points,
   enabledRef,
+  layout,
+  getPadding,
 }: {
   points: [number, number][];
-  enabledRef?: RefObject<boolean>;
+  enabledRef: RefObject<boolean>;
+  layout: string;
+  getPadding: () => MapPadding;
 }) {
   const map = useMap();
+  const reduced = useReducedMotion();
   const key = JSON.stringify(points);
+
+  // Once the user moves the map it stays where they put it, until another day is chosen
   useEffect(() => {
-    // Scrubber işə düşəndən sonra kamera ilə "dava etməsin"
-    if (enabledRef && !enabledRef.current) return;
-    if (points.length > 0) {
-      map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 15 });
-    }
+    const el = map.getContainer();
+    const userMoved = () => {
+      enabledRef.current = false;
+    };
+    const onKey = (e: KeyboardEvent) => e.target === el && userMoved(); // not Enter on a marker
+    map.on("dragstart", userMoved);
+    el.addEventListener("wheel", userMoved, { passive: true });
+    el.addEventListener("dblclick", userMoved);
+    el.addEventListener("touchmove", userMoved, { passive: true });
+    el.addEventListener("keydown", onKey);
+    return () => {
+      map.off("dragstart", userMoved);
+      el.removeEventListener("wheel", userMoved);
+      el.removeEventListener("dblclick", userMoved);
+      el.removeEventListener("touchmove", userMoved);
+      el.removeEventListener("keydown", onKey);
+    };
+  }, [map, enabledRef]);
+
+  useEffect(() => {
+    map.invalidateSize();
+    // Without a size (the other tab is open on a phone) every zoom is wrong: `layout` changes later
+    if (!enabledRef.current || map.getSize().x === 0) return;
+    map.fitBounds(L.latLngBounds(points), { ...getPadding(), maxZoom: 15, ...(reduced && { animate: false }) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, map]);
+  }, [key, map, layout]);
+
+  // Leaflet ends a zoom with a timer, and that timer fails when the map is gone by then
+  useEffect(
+    () => () => {
+      (map as unknown as { _animatingZoom: boolean })._animatingZoom = false;
+    },
+    [map],
+  );
   return null;
 }
 
@@ -166,13 +215,15 @@ interface Props {
   itinerary: Itinerary | null;
   selectedDay: number; // 0 = bütün günlər
   currency: string;
-  livePoints?: LivePoint[] | null;
-  mapRef?: RefObject<L.Map | null>;
-  fitEnabledRef?: RefObject<boolean>;
-  playing?: boolean; // marşrut animasiyası oynayır
-  onPlayEnd?: () => void;
+  livePoints?: LivePoint[];
+  mapRef: RefObject<L.Map | null>;
+  fitEnabledRef: RefObject<boolean>;
+  layout: string; // changes when something starts or stops covering the map
+  getPadding: () => MapPadding;
+  playing: boolean; // marşrut animasiyası oynayır
+  onPlayEnd: () => void;
   // Siyahıda kliklənən yer: açarı "gün-ad"; n hər klikdə dəyişir ki, eyni yer təkrar açılsın
-  focus?: { key: string; n: number } | null;
+  focus: { key: string; n: number } | null;
 }
 
 export default function MapView({
@@ -183,7 +234,9 @@ export default function MapView({
   livePoints,
   mapRef,
   fitEnabledRef,
-  playing = false,
+  layout,
+  getPadding,
+  playing,
   onPlayEnd,
   focus,
 }: Props) {
@@ -266,7 +319,12 @@ export default function MapView({
         {/* Yekundan əvvəl: son təklifin nöqtələri (qızılı) */}
         {days.length === 0 &&
           livePoints?.map((p, idx) => (
-            <Marker key={`live-${p.day}-${idx}-${p.name}`} position={[p.lat, p.lon]} icon={liveIcon(newNames.has(p.name))}>
+            <Marker
+              key={`live-${p.day}-${idx}-${p.name}`}
+              position={[p.lat, p.lon]}
+              icon={liveIcon(newNames.has(p.name))}
+              eventHandlers={named(p.name)}
+            >
               <Tooltip direction="top" offset={[0, -8]} opacity={0.95}>
                 <span style={{ font: "500 12px Inter, sans-serif" }}>{p.name}</span>
               </Tooltip>
@@ -274,7 +332,7 @@ export default function MapView({
           ))}
 
         {days.map((d) => {
-          const color = DAY_COLORS[(d.day - 1) % DAY_COLORS.length];
+          const color = dayColor(d.day);
           const dimmed = selectedDay !== 0 && selectedDay !== d.day;
           const stops = d.items
             .filter((i) => i.lat != null && i.lon != null)
@@ -303,12 +361,13 @@ export default function MapView({
                     }}
                     position={[i.lat!, i.lon!]}
                     icon={numberIcon(dimmed ? "#b3bac7" : color, idx + 1, newNames.has(i.name))}
+                    eventHandlers={named(i.name)}
                   >
                     <Tooltip direction="top" offset={[0, -26]} opacity={0.95}>
                       <span style={{ font: "500 12px Inter, sans-serif" }}>{i.name}</span>
                     </Tooltip>
                     <Popup>
-                      <PoiThumb wiki={i.wiki} name={i.name} size={160} />
+                      <PoiThumb wiki={i.wiki} size={160} />
                       <strong>{i.name}</strong>
                       <br />
                       {t.day} {d.day} · {t.startsAt} {i.start_time ?? "—"}
@@ -341,6 +400,7 @@ export default function MapView({
               key={`hotel-${idx}`}
               position={[s.lat, s.lon]}
               icon={hotelIcon(stays.length > 1 ? `H${idx + 1}` : "H", dimmed)}
+              eventHandlers={named(name)}
               zIndexOffset={500}
             >
               <Tooltip direction="top" offset={[0, -14]} opacity={0.95}>
@@ -364,6 +424,7 @@ export default function MapView({
           <Marker
             position={[airport.lat, airport.lon]}
             icon={AIRPORT_ICON}
+            eventHandlers={named(airport.name)}
             opacity={selectedDay !== 0 && selectedDay !== 1 && selectedDay !== lastDay ? 0.5 : 1}
           >
             <Tooltip direction="top" offset={[0, -14]} opacity={0.95}>
@@ -379,13 +440,15 @@ export default function MapView({
 
         <RoutePlayer
           points={focusPoints}
-          color={DAY_COLORS[(Math.max(1, selectedDay) - 1) % DAY_COLORS.length]}
+          color={dayColor(Math.max(1, selectedDay))}
           playing={playing && focusPoints.length > 1}
-          onEnd={() => onPlayEnd?.()}
+          onEnd={onPlayEnd}
         />
         <FitBounds
           points={focusPoints.length > 0 ? focusPoints : [center]}
           enabledRef={fitEnabledRef}
+          layout={layout}
+          getPadding={getPadding}
         />
       </MapContainer>
     </div>

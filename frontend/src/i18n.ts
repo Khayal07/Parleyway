@@ -6,6 +6,11 @@ export const INTEREST_KEYS = ["history", "nature", "food", "nightlife", "art", "
 
 export const translations = {
   en: {
+    pageTitle: "Parleyway — AI agents negotiate your trip",
+    language: "Language",
+    close: "Close",
+    crashed: "This part of the page could not be loaded.",
+    reload: "Reload the page",
     tagline: "4 AGENTS · 1 ROUTE",
     newTrip: "New trip",
     formTitle: "Where are we going?",
@@ -79,13 +84,13 @@ export const translations = {
       details: "Details →",
       stops: "stops",
       archive: "ROUTE ARCHIVE · {n} TRIPS",
-      status: { done: "DONE", failed: "FAILED", planning: "PLANNING", pending: "PLANNING" } as Record<string, string>,
+      status: { done: "DONE", failed: "FAILED", planning: "PLANNING", pending: "NOT STARTED" } as Record<string, string>,
     },
     landing: {
+      navLabel: "Sections",
       navHow: "How it works",
       navSample: "Sample negotiation",
       signIn: "Sign in",
-      close: "Close",
       eyebrow: "MULTI-AGENT TRAVEL PLANNER",
       titleA: "Four agents argue.",
       titleB: "You get ",
@@ -132,6 +137,7 @@ export const translations = {
       phaseDeal: "DEAL ✓",
     },
     errMaxPlaces: "Up to {n} places per list.",
+    errLongPlace: "A place name can have up to {n} characters.",
     login: "Log in",
     registerAction: "Sign up",
     email: "Email",
@@ -154,6 +160,8 @@ export const translations = {
     authSubtitle: "Sign in to plan routes and keep your trip history.",
     statusActive: "active",
     statusIdle: "ready",
+    statusWaiting: "waiting",
+    statusFailed: "failed",
     consensusStream: "CONSENSUS STREAM",
     agentStatus: {
       idle: "standby",
@@ -170,7 +178,7 @@ export const translations = {
       reserve: "Reserve",
     },
     overBudget: "OVER BUDGET",
-    conflictDetected: "BUDGET CONFLICT",
+    conflict: { budget: "BUDGET CONFLICT", logistics: "SCHEDULE CONFLICT" } as Record<string, string>,
     consensusReached: "CONSENSUS REACHED",
     timeline: "MISSION TIMELINE",
     scrubHint: "Drag to fly the route",
@@ -188,17 +196,22 @@ export const translations = {
     removedLabel: "Removed",
     noChanges: "No changes — raise or lower the budget.",
     showItinerary: "Itinerary",
-    hideItinerary: "Close",
     tabWarRoom: "War Room",
     tabMap: "Map",
     signalAcquiring: "Acquiring city coordinates...",
+    waitingForAgents: "Waiting for the agents...",
     missionComplete: "MISSION COMPLETE",
     missionFailed: "MISSION FAILED",
-    chatEmpty: "Fill in the form — the agents' negotiation will stream here live.",
+    chatEmpty: "The agents have not started on this trip.",
     noRoute: "No route was produced.",
     all: "All",
     day: "Day",
+    days: "Days",
+    months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    noStops: "No stops on this day.",
+    previousDay: "day before",
     totalCost: "Total cost",
+    priceNote: "Place prices are per person, the total is for the whole group.",
     lodging: "Hotel (est.)",
     nights: "nights",
     rooms: "room(s)",
@@ -235,8 +248,18 @@ export const translations = {
       },
     },
     deleteItem: "Remove",
+    moveItem: "Move",
+    drag: {
+      help: "Press space to pick up the place, move it with the arrow keys, press space again to drop it or escape to cancel.",
+      picked: "{name} picked up.",
+      over: "{name}: day {day}, position {n}.",
+      dropped: "{name} dropped: day {day}, position {n}.",
+      cancelled: "{name} was not moved.",
+    },
     dragHint: "Drag to reorder — times recalculate automatically",
     exportPdf: "Export PDF",
+    credits:
+      "Rates by exchangerate-api.com · Weather by open-meteo.com · Map data © OpenStreetMap contributors · Places via Geoapify · Images via Wikipedia",
     perPerson: "per person",
     startsAt: "starts at",
     minutes: "min",
@@ -274,6 +297,11 @@ export const translations = {
     },
   },
   az: {
+    pageTitle: "Parleyway — AI agentləri səyahətini planlayır",
+    language: "Dil",
+    close: "Bağla",
+    crashed: "Səhifənin bu hissəsi yüklənmədi.",
+    reload: "Səhifəni yenilə",
     tagline: "4 AGENT · 1 MARŞRUT",
     newTrip: "Yeni səyahət",
     formTitle: "Hara gedirik?",
@@ -347,13 +375,13 @@ export const translations = {
       details: "Ətraflı →",
       stops: "yer",
       archive: "MARŞRUT ARXİVİ · {n} SƏYAHƏT",
-      status: { done: "HAZIR", failed: "UĞURSUZ", planning: "PLANLANIR", pending: "PLANLANIR" } as Record<string, string>,
+      status: { done: "HAZIR", failed: "UĞURSUZ", planning: "PLANLANIR", pending: "BAŞLAMAYIB" } as Record<string, string>,
     },
     landing: {
+      navLabel: "Bölmələr",
       navHow: "Necə işləyir",
       navSample: "Nümunə danışıq",
       signIn: "Daxil ol",
-      close: "Bağla",
       eyebrow: "MULTI-AGENT SƏYAHƏT PLANLAYICISI",
       titleA: "Dörd agent mübahisə edir.",
       titleB: "Sənə isə ",
@@ -400,6 +428,7 @@ export const translations = {
       phaseDeal: "RAZILAŞMA ✓",
     },
     errMaxPlaces: "Hər siyahıda ən çox {n} yer.",
+    errLongPlace: "Yerin adı ən çox {n} simvol ola bilər.",
     login: "Daxil ol",
     registerAction: "Qeydiyyat",
     email: "Email",
@@ -422,6 +451,8 @@ export const translations = {
     authSubtitle: "Marşrut planlamaq və səyahət tarixçəni saxlamaq üçün daxil ol.",
     statusActive: "gedir",
     statusIdle: "hazır",
+    statusWaiting: "gözləyir",
+    statusFailed: "alınmadı",
     consensusStream: "KONSENSUS AXINI",
     agentStatus: {
       idle: "gözləmədə",
@@ -438,7 +469,7 @@ export const translations = {
       reserve: "Ehtiyat",
     },
     overBudget: "BÜDCƏ AŞILIB",
-    conflictDetected: "BÜDCƏ KONFLİKTİ",
+    conflict: { budget: "BÜDCƏ KONFLİKTİ", logistics: "CƏDVƏL KONFLİKTİ" } as Record<string, string>,
     consensusReached: "KONSENSUS ƏLDƏ OLUNDU",
     timeline: "MİSSİYA XƏTTİ",
     scrubHint: "Marşrutla uçmaq üçün sürüşdür",
@@ -456,17 +487,22 @@ export const translations = {
     removedLabel: "Çıxarılan",
     noChanges: "Dəyişiklik yoxdur — büdcəni azalt və ya artır.",
     showItinerary: "Marşrut",
-    hideItinerary: "Bağla",
     tabWarRoom: "Qərargah",
     tabMap: "Xəritə",
     signalAcquiring: "Şəhər koordinatları alınır...",
+    waitingForAgents: "Agentlər gözlənilir...",
     missionComplete: "MİSSİYA TAMAMLANDI",
     missionFailed: "MİSSİYA ALINMADI",
-    chatEmpty: "Formu doldur — agentlərin danışığı burada canlı axacaq.",
+    chatEmpty: "Agentlər bu səyahətə başlamayıb.",
     noRoute: "Marşrut hazırlanmadı.",
     all: "Hamısı",
     day: "Gün",
+    days: "Günlər",
+    months: ["yan", "fev", "mar", "apr", "may", "iyn", "iyl", "avq", "sen", "okt", "noy", "dek"],
+    noStops: "Bu gün üçün yer yoxdur.",
+    previousDay: "əvvəlki gün",
     totalCost: "Ümumi xərc",
+    priceNote: "Yerlərin qiyməti adambaşıdır, ümumi xərc bütün qrup üçündür.",
     lodging: "Otel (təxmini)",
     nights: "gecə",
     rooms: "otaq",
@@ -503,8 +539,18 @@ export const translations = {
       },
     },
     deleteItem: "Sil",
+    moveItem: "Yerini dəyiş",
+    drag: {
+      help: "Yeri götürmək üçün boşluq düyməsini bas, ox düymələri ilə apar, qoymaq üçün yenə boşluq, ləğv etmək üçün Escape bas.",
+      picked: "{name} götürüldü.",
+      over: "{name}: gün {day}, sıra {n}.",
+      dropped: "{name} qoyuldu: gün {day}, sıra {n}.",
+      cancelled: "{name} yerində qaldı.",
+    },
     dragHint: "Sürüşdürüb sırala — vaxtlar avtomatik yenilənir",
     exportPdf: "PDF yüklə",
+    credits:
+      "Məzənnə: exchangerate-api.com · Hava: open-meteo.com · Xəritə məlumatı © OpenStreetMap contributors · Yerlər: Geoapify · Şəkillər: Wikipedia",
     perPerson: "adambaşı",
     startsAt: "başlayır",
     minutes: "dəq",
@@ -545,19 +591,11 @@ export const translations = {
 
 export type Translation = (typeof translations)["en"];
 
-export const LangContext = createContext<{ lang: Lang; setLang: (l: Lang) => void }>({
-  lang: "en",
-  setLang: () => {},
-});
+export const LangContext = createContext<Lang>(getInitialLang());
 
-export function useLang() {
-  return useContext(LangContext);
-}
+export const useLang = () => useContext(LangContext);
 
-export function useT(): Translation {
-  const { lang } = useContext(LangContext);
-  return translations[lang];
-}
+export const useT = (): Translation => translations[useLang()];
 
 export function getInitialLang(): Lang {
   const stored = localStorage.getItem("parleyway-lang");

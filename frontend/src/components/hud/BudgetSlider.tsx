@@ -9,7 +9,6 @@ interface Props {
   removedCount: number;
   changed: boolean;
   applying: boolean;
-  applied: boolean;
   onChange: (value: number) => void;
   onApply: () => void;
   onReset: () => void;
@@ -27,7 +26,6 @@ export default function BudgetSlider({
   removedCount,
   changed,
   applying,
-  applied,
   onChange,
   onApply,
   onReset,
@@ -68,10 +66,10 @@ export default function BudgetSlider({
       <div className="mt-2 flex gap-1.5">
         <button
           onClick={onApply}
-          disabled={!changed || applying || applied}
+          disabled={!changed || applying}
           className="flex-1 rounded-md border border-line px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-primary-deep transition-colors hover:bg-surface disabled:opacity-40"
         >
-          {applied ? `✓ ${t.applied}` : applying ? "…" : t.applyPlan}
+          {applying ? "…" : t.applyPlan}
         </button>
         <button
           onClick={onCompare}

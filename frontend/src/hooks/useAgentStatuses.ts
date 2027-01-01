@@ -10,7 +10,6 @@ export interface Conflict {
   agent: AgentName;
   round: number;
   msgId: number;
-  content: string;
   resolved: boolean;
 }
 
@@ -19,7 +18,8 @@ const THINKING_DECAY_MS = 6000;
 
 // Mesaj axınından hər agentin vəziyyətini çıxarır (heç bir əlavə server datası yoxdur).
 // objection → objecting; sonrakı revision onu bağlayır; approval/final → approved.
-export function useAgentStatuses(messages: AgentMsg[], status: string) {
+// withinBudget: the finished plan keeps to the budget (false while there is no plan yet)
+export function useAgentStatuses(messages: AgentMsg[], status: string, withinBudget: boolean) {
   const [tick, setTick] = useState(0);
   const last = messages.length > 0 ? messages[messages.length - 1] : undefined;
 
@@ -46,7 +46,7 @@ export function useAgentStatuses(messages: AgentMsg[], status: string) {
       if (m.agent === "system") continue;
       const agent = m.agent as AgentName;
       if (m.role === "objection") {
-        conflicts.push({ agent, round: m.round, msgId: m.id, content: m.content, resolved: false });
+        conflicts.push({ agent, round: m.round, msgId: m.id, resolved: false });
         statuses[agent] = "objecting";
       } else if (m.role === "revision") {
         for (const c of conflicts) {
@@ -64,9 +64,12 @@ export function useAgentStatuses(messages: AgentMsg[], status: string) {
     }
 
     if (status === "done") {
-      for (const a of AGENT_NAMES) statuses[a] = "approved";
-      // Yekun plan çıxıbsa açıq qalan etirazlar da konsensusla bağlanmış sayılır
-      for (const c of conflicts) c.resolved = true;
+      // Yekun plan çıxıbsa açıq qalan etirazlar da konsensusla bağlanmış sayılır. The exception
+      // is a plan that ended over budget: the money objection stands.
+      for (const c of conflicts) if (c.agent !== "budget" || withinBudget) c.resolved = true;
+      for (const a of AGENT_NAMES) {
+        statuses[a] = conflicts.some((c) => c.agent === a && !c.resolved) ? "objecting" : "approved";
+      }
     } else if (status === "pending" || status === "planning") {
       // Radar süpürməsi son danışan agentdə qalır (yalnız canlı mesaj üçün)
       if (
@@ -82,5 +85,5 @@ export function useAgentStatuses(messages: AgentMsg[], status: string) {
     }
 
     return { statuses, conflicts };
-  }, [messages, status, last, tick]);
+  }, [messages, status, withinBudget, last, tick]);
 }

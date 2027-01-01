@@ -100,6 +100,28 @@ export function eventText(e: DayEvent, t: Translation): string {
   }
 }
 
+/** "Hotels (est.): 420 USD · Transfers (est.): 80 USD", or the one line of an older plan. */
+export function lodgingTotal(lodging: Lodging, currency: string, t: Translation): string {
+  if (!isV2(lodging)) {
+    const { nights, rooms, nightly, total } = lodging;
+    return `${t.lodging}: ${nights} ${t.nights} × ${rooms} ${t.rooms} × ${nightly} ${currency} = ${total} ${currency}`;
+  }
+  const hotels = `${t.lodgingUi.hotelsTotal}: ${lodging.stays_total} ${currency}`;
+  if (lodging.transfers.length === 0) return hotels;
+  return `${hotels} · ${t.lodgingUi.transfersTotal}: ${lodging.transfers_total} ${currency}`;
+}
+
+/** Which flight times were not given and had to be assumed, "" when all are known. */
+export function assumedTimes(lodging: LodgingV2, t: Translation): string {
+  const { assumed, arrival, departure } = lodging;
+  return [
+    assumed?.arrival && arrival && fill(t.lodgingUi.assumedArrival, { time: arrival }),
+    assumed?.departure && departure && fill(t.lodgingUi.assumedDeparture, { time: departure }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 // "27 km · ~80 min · ~40 USD est." for transfer steps, "" otherwise
 export function transferText(e: DayEvent, t: Translation, currency: string): string {
   if (e.km == null || e.minutes == null) return "";

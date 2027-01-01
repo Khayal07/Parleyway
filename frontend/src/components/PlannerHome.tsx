@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { listTrips, SessionExpiredError } from "../api";
-import { useLang, useT } from "../i18n";
+import { useT } from "../i18n";
 import { STATUS_CHIP, tripCost, tripDates } from "../lib/tripSummary";
 import type { Trip, TripInput } from "../types";
 import TripForm from "./TripForm";
 
 interface Props {
+  defaults?: TripInput;
   onSubmit: (input: Omit<TripInput, "language">) => void;
   busy: boolean;
   onOpenTrip: (tripId: string) => void;
@@ -13,10 +14,10 @@ interface Props {
 }
 
 const CREW = [
-  { key: "interest", code: "IN", bg: "bg-agent-interest" },
-  { key: "budget", code: "BU", bg: "bg-agent-budget" },
-  { key: "logistics", code: "LO", bg: "bg-agent-logistics" },
-  { key: "planner", code: "PL", bg: "bg-agent-planner" },
+  { key: "interest", bg: "bg-agent-interest" },
+  { key: "budget", bg: "bg-agent-budget" },
+  { key: "logistics", bg: "bg-agent-logistics" },
+  { key: "planner", bg: "bg-agent-planner" },
 ] as const;
 
 // Same caps as the backend defaults (TRIPS_PER_USER_PER_DAY, MAX_TRIP_DAYS)
@@ -24,9 +25,8 @@ const MAX_DAYS = 7;
 const TRIPS_PER_DAY = 5;
 
 // Signed-in start screen: the trip form, with the crew and the last trip beside it on wide screens
-export default function PlannerHome({ onSubmit, busy, onOpenTrip, onError }: Props) {
+export default function PlannerHome({ defaults, onSubmit, busy, onOpenTrip, onError }: Props) {
   const t = useT();
-  const { lang } = useLang();
   const [last, setLast] = useState<Trip | null>(null);
 
   useEffect(() => {
@@ -46,7 +46,7 @@ export default function PlannerHome({ onSubmit, busy, onOpenTrip, onError }: Pro
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-wrap items-start gap-8 lg:gap-10">
       <div className="mx-auto w-full max-w-xl min-w-0 lg:mx-0 lg:max-w-none lg:flex-[999_1_560px]">
-        <TripForm onSubmit={onSubmit} busy={busy} />
+        <TripForm defaults={defaults} onSubmit={onSubmit} busy={busy} />
       </div>
 
       <aside className="hidden min-w-0 flex-[1_1_300px] flex-col gap-6 lg:flex">
@@ -55,9 +55,9 @@ export default function PlannerHome({ onSubmit, busy, onOpenTrip, onError }: Pro
           {CREW.map((a) => (
             <div key={a.key} className="flex items-center gap-2.5 text-sm">
               <span
-                className={`flex h-[30px] w-[30px] items-center justify-center rounded-full font-mono text-[11px] font-medium text-white ${a.bg}`}
+                className={`flex h-[30px] w-[30px] items-center justify-center rounded-full font-mono text-[11px] font-medium uppercase text-white ${a.bg}`}
               >
-                {a.code}
+                {t.agents[a.key].slice(0, 2)}
               </span>
               <span className="flex-1">{t.agents[a.key]}</span>
               <span className="font-mono text-[11px] text-ok">● {t.home.ready}</span>
@@ -81,7 +81,7 @@ export default function PlannerHome({ onSubmit, busy, onOpenTrip, onError }: Pro
               </span>
             </span>
             <span className="font-mono text-xs text-muted">
-              {tripDates(last, lang)} · {tripCost(last)}
+              {tripDates(last, t)} · {tripCost(last)}
               {last.stops != null && ` · ${last.stops} ${t.home.stops}`}
             </span>
             <span className="text-sm text-accent">{last.status === "done" ? t.home.openRoute : t.home.details}</span>

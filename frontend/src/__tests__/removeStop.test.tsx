@@ -20,6 +20,7 @@ beforeEach(() => {
       tripId="t1"
       editable
       onChange={onChange}
+      onError={() => {}}
       onFocusItem={onFocusItem}
     />,
   );
@@ -35,7 +36,7 @@ test("removing a stop does not also show it on the map", async () => {
 test.each(["Enter", "Space"])("%s on the remove button is not taken as the start of a drag", (code) => {
   // fireEvent returns false when the key's default action, the button click, was prevented
   expect(fireEvent.keyDown(screen.getByLabelText("Remove: Colosseo"), { code })).toBe(true);
-  expect(document.body.textContent).not.toContain("Picked up draggable item");
+  expect(document.body.textContent).not.toContain("picked up");
 });
 
 test("the remove button can be seen with a keyboard and on a touch screen", () => {

@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { getEmail } from "../api";
 import App from "../App";
-import { fakeApi, fakeStreams, FakeEventSource, item, later, plan, reply, signedIn, trip } from "./helpers";
+import { fakeApi, fakeStreams, FakeEventSource, inDays, item, later, plan, reply, signedIn, trip } from "./helpers";
 
 const EXPIRED = "Your session has expired — please log in again.";
 const expired = () => reply({ detail: "token_invalid" }, 401);
@@ -22,8 +23,8 @@ async function openTrip(city: string) {
 function fillForm() {
   const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
   set("City", "Rome");
-  set("Start", "2027-02-01");
-  set("End", "2027-02-02");
+  set("Start", inDays(30));
+  set("End", inDays(31));
   set("Budget", "500");
 }
 
@@ -57,10 +58,7 @@ describe("expired session", () => {
     [
       "removing a stop",
       "PATCH /api/trips/rome/itinerary",
-      async () => {
-        click(/☰/);
-        fireEvent.click(await screen.findByLabelText("Remove: Rome one"));
-      },
+      () => void fireEvent.click(screen.getByLabelText("Remove: Rome one")),
     ],
     [
       "applying a cheaper plan",
@@ -76,7 +74,8 @@ describe("expired session", () => {
     const calls = fakeApi((c) => {
       if (c === call) return expired();
       if (c === "GET /api/trips") return reply([rome]);
-      if (c === "GET /api/trips/rome") return reply({ ...rome, shared: true });
+      // The address still names the trip, but the backend shows it only to its owner
+      if (c === "GET /api/trips/rome" && getEmail() === "a@b.c") return reply({ ...rome, shared: true });
       if (c === "POST /api/auth/login") return reply({ token: "t2", email: "next@user.az" });
     });
     render(<App />);
@@ -92,6 +91,7 @@ describe("expired session", () => {
     await screen.findByText("next@user.az");
     expect(document.body.textContent).not.toContain("CONSENSUS STREAM");
     expect(screen.queryByText(EXPIRED)).toBeNull();
+    expect(await screen.findByText("This trip was not found.")).toBeTruthy();
   });
 });
 
@@ -153,8 +153,8 @@ describe("a finished plan for a city that was not found on the map", () => {
   test("opens on the map around its stops", async () => {
     await open(withoutCity());
     expect(screen.queryByText("No route was produced.")).toBeNull();
-    click(/☰/);
-    await waitFor(() => expect(onScreen()).toContain("Rome one"));
+    expect(document.querySelector(".leaflet-container")).toBeTruthy();
+    expect(onScreen()).toContain("Rome one");
   });
 
   test("opens as a list when no stop has coordinates either", async () => {
@@ -280,10 +280,8 @@ describe("answers that arrive late", () => {
     });
     render(<App />);
     await openTrip("Rome");
-    click(/☰/);
-    fireEvent.click(await screen.findByLabelText("Remove: Rome one"));
+    fireEvent.click(screen.getByLabelText("Remove: Rome one"));
     await openTrip("Paris");
-    click(/☰/);
     await act(async () => slow.resolve(reply(plan(item("Rome two")))));
     expect(onScreen()).toContain("Paris one");
     expect(onScreen()).not.toContain("Rome two");

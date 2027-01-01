@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { listTrips } from "../api";
-import { useLang, useT } from "../i18n";
+import { useT } from "../i18n";
 import { STATUS_CHIP, tripCost, tripDates } from "../lib/tripSummary";
 import type { Trip } from "../types";
 import TripSketch from "./TripSketch";
@@ -13,7 +13,6 @@ interface Props {
 
 export default function MyTrips({ onOpen, onNew, onError }: Props) {
   const t = useT();
-  const { lang } = useLang();
   const [trips, setTrips] = useState<Trip[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -71,7 +70,7 @@ export default function MyTrips({ onOpen, onNew, onError }: Props) {
                     </span>
                   </span>
                   <span className="font-mono text-xs text-muted">
-                    {tripDates(trip, lang)} · {trip.travelers} {t.people}
+                    {tripDates(trip, t)} · {trip.travelers} {t.people}
                   </span>
                   <span className="mt-0.5 flex items-baseline justify-between border-t border-paper-line pt-2.5">
                     <span className="font-mono text-[13px]">

@@ -1,7 +1,7 @@
 import { animate, motion, useMotionValue, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
-import { DAY_COLORS } from "../MapView";
+import { dayColor } from "../../lib/dayColors";
 
 export interface ScrubStop {
   name: string;
@@ -16,7 +16,7 @@ interface Props {
   stops: ScrubStop[];
   onScrub: (lat: number, lon: number) => void; // drag boyunca (animasiyasız setView)
   onSettle: (stop: ScrubStop) => void; // buraxılanda flyTo
-  onEngage: () => void; // ilk drag — FitBounds söndürülür
+  onEngage: () => void; // the user took over the camera — FitBounds söndürülür
   tracking: boolean; // streaming: yeni düşən nöqtəni avtomatik izlə
 }
 
@@ -49,7 +49,6 @@ export default function TimelineScrubber({ stops, onScrub, onSettle, onEngage, t
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
   const handleDrag = () => {
-    if (stops.length < 2) return;
     const p = Math.min(1, Math.max(0, x.get() / usable()));
     const f = p * (stops.length - 1);
     const i = Math.floor(f);
@@ -61,18 +60,51 @@ export default function TimelineScrubber({ stops, onScrub, onSettle, onEngage, t
     if (nearest !== activeIdx) setActiveIdx(nearest);
   };
 
-  const handleDragEnd = () => {
-    if (stops.length < 2) return;
-    const p = Math.min(1, Math.max(0, x.get() / usable()));
-    const nearest = Math.round(p * (stops.length - 1));
-    setActiveIdx(nearest);
-    if (reduced) {
-      x.set(idxToPx(nearest));
-    } else {
-      animate(x, idxToPx(nearest), { type: "spring", stiffness: 300, damping: 30 });
-    }
-    onSettle(stops[nearest]);
+  const engage = () => {
+    engagedRef.current = true;
+    onEngage();
   };
+
+  const settleOn = (idx: number) => {
+    setActiveIdx(idx);
+    if (reduced) x.set(idxToPx(idx));
+    else animate(x, idxToPx(idx), { type: "spring", stiffness: 300, damping: 30 });
+    onSettle(stops[idx]);
+  };
+
+  const handleDragEnd = () => {
+    const p = Math.min(1, Math.max(0, x.get() / usable()));
+    settleOn(Math.round(p * (stops.length - 1)));
+  };
+
+  const handleKey = (e: React.KeyboardEvent) => {
+    const last = stops.length - 1;
+    const target = {
+      ArrowLeft: activeIdx - 1,
+      ArrowDown: activeIdx - 1,
+      ArrowRight: activeIdx + 1,
+      ArrowUp: activeIdx + 1,
+      Home: 0,
+      End: last,
+    }[e.key];
+    if (target === undefined) return;
+    e.preventDefault();
+    engage();
+    settleOn(Math.min(last, Math.max(0, target)));
+  };
+
+  // The track changes its width with the window, the drawer and the map tab on a phone
+  const hasTrack = stops.length > 1;
+  const placeHandle = useRef(() => {});
+  useEffect(() => {
+    placeHandle.current = () => x.jump(idxToPx(activeIdx)); // also ends a movement to the old place
+  });
+  useEffect(() => {
+    if (!hasTrack) return;
+    const observer = new ResizeObserver(() => placeHandle.current());
+    observer.observe(trackRef.current!);
+    return () => observer.disconnect();
+  }, [hasTrack]);
 
   // Streaming "tracking" rejimi: istifadəçi tutmayıbsa yeni nöqtəyə sürüş
   useEffect(() => {
@@ -95,7 +127,7 @@ export default function TimelineScrubber({ stops, onScrub, onSettle, onEngage, t
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stops]);
 
-  if (stops.length < 2) return null;
+  if (!hasTrack) return null;
   const current = stops[Math.min(activeIdx, stops.length - 1)];
 
   return (
@@ -116,7 +148,7 @@ export default function TimelineScrubber({ stops, onScrub, onSettle, onEngage, t
             className="absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full"
             style={{
               left: stops.length < 2 ? 0 : `calc(${(i / (stops.length - 1)) * 100}% + ${HANDLE / 2 - (i / (stops.length - 1)) * HANDLE}px)`,
-              background: DAY_COLORS[(s.day - 1) % DAY_COLORS.length],
+              background: dayColor(s.day),
               opacity: i === activeIdx ? 1 : 0.4,
             }}
           />
@@ -127,15 +159,15 @@ export default function TimelineScrubber({ stops, onScrub, onSettle, onEngage, t
           dragConstraints={trackRef}
           dragElastic={0}
           dragMomentum={false}
-          onDragStart={() => {
-            engagedRef.current = true;
-            onEngage();
-          }}
+          onDragStart={engage}
           onDrag={handleDrag}
           onDragEnd={handleDragEnd}
           style={{ x, width: HANDLE, height: HANDLE }}
           whileDrag={{ scale: 1.15 }}
-          className="absolute top-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-primary bg-white shadow-md active:cursor-grabbing"
+          // The ring around it is only a larger target for a finger
+          className="absolute top-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-primary bg-white shadow-md before:absolute before:-inset-3 active:cursor-grabbing"
+          onKeyDown={handleKey}
+          tabIndex={0}
           role="slider"
           aria-label={t.scrubHint}
           aria-valuemin={1}

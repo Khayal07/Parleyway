@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { shareTrip, unshareTrip } from "../api";
 import { useAgentStatuses } from "../hooks/useAgentStatuses";
+import { useFlash } from "../hooks/useFlash";
 import { useLivePoints } from "../hooks/useLivePoints";
 import { useT } from "../i18n";
 import type { Phase } from "../streamState";
@@ -11,7 +12,7 @@ import ConflictBadge from "./warroom/ConflictBadge";
 import ConsensusStream from "./warroom/ConsensusStream";
 
 interface Props {
-  trip: Trip;
+  trip: Trip; // keyed by trip id in App: the state below belongs to one trip
   phase: Phase;
   status: string;
   messages: AgentMsg[];
@@ -21,6 +22,7 @@ interface Props {
   onSelectDay: (day: number) => void;
   onItineraryChange: (it: Itinerary) => void;
   onError: (e: unknown) => void;
+  onSuccess: () => void;
   readOnly?: boolean;
 }
 
@@ -35,23 +37,26 @@ export default function MissionControl({
   onSelectDay,
   onItineraryChange,
   onError,
+  onSuccess,
   readOnly = false,
 }: Props) {
   const t = useT();
-  const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(Boolean(trip.shared));
-  const [unshared, setUnshared] = useState(false);
-  useEffect(() => {
-    setShared(Boolean(trip.shared));
-    setUnshared(false);
-  }, [trip.id, trip.shared]);
+  const [copied, flashCopied] = useFlash();
+  const [unshared, flashUnshared] = useFlash();
+  // On a phone a finished trip opens with the plan, a running one with the agents
+  const [mobileTab, setMobileTab] = useState<"war" | "map">(phase === "done" ? "map" : "war");
+
+  const withinBudget = itinerary != null && itinerary.total_cost <= trip.budget;
+  const { statuses, conflicts } = useAgentStatuses(messages, status, withinBudget);
+  const live = useLivePoints(messages, itinerary);
 
   const handleUnshare = async () => {
     try {
       await unshareTrip(trip.id);
+      onSuccess();
       setShared(false);
-      setUnshared(true);
-      setTimeout(() => setUnshared(false), 2500);
+      flashUnshared();
     } catch (e) {
       onError(e);
     }
@@ -60,23 +65,19 @@ export default function MissionControl({
   const handleShare = async () => {
     try {
       const { token } = await shareTrip(trip.id);
+      onSuccess();
       setShared(true);
       const url = `${window.location.origin}/?share=${token}`;
       try {
         await navigator.clipboard.writeText(url);
+        flashCopied();
       } catch {
         window.prompt(t.share, url); // clipboard icazəsi olmayanda linki əl ilə köçürmək üçün
       }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
     } catch (e) {
       onError(e);
     }
   };
-  const [mobileTab, setMobileTab] = useState<"war" | "map">("war");
-  const planning = phase === "streaming";
-  const { statuses, conflicts } = useAgentStatuses(messages, status);
-  const live = useLivePoints(messages, itinerary);
 
   const tabBtn = (tab: "war" | "map", label: string) => (
     <button
@@ -104,7 +105,7 @@ export default function MissionControl({
           className={`${mobileTab === "war" ? "flex" : "hidden"} min-h-0 flex-col gap-3 lg:flex`}
         >
           <div className="panel flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3">
-            <span className="font-display text-xl font-semibold">{trip.city}</span>
+            <h2 className="font-display text-xl font-semibold">{trip.city}</h2>
             <span className="font-mono text-xs text-muted">
               {trip.start_date} → {trip.end_date}
             </span>
@@ -141,12 +142,7 @@ export default function MissionControl({
           </div>
           <AgentNodeBar statuses={statuses} />
           <ConflictBadge conflicts={conflicts} />
-          <ConsensusStream
-            key={trip.id}
-            messages={messages}
-            planning={planning}
-            failed={phase === "failed"}
-          />
+          <ConsensusStream messages={messages} phase={phase} />
         </section>
 
         {/* Sağ: tam-ekran radar xəritə + HUD */}

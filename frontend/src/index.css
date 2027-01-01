@@ -14,7 +14,6 @@
 
   /* Brend — oxra (Committed) + mürəkkəb-göy */
   --color-primary: oklch(0.55 0.12 75); /* dolu düymə/seçim, üstündə AĞ mətn */
-  --color-primary-bright: oklch(0.68 0.13 77); /* marker, gauge — qrafik elementlər */
   --color-primary-deep: oklch(0.46 0.1 70); /* hover/pressed, ağ fonda oxra mətn */
   --color-accent: oklch(0.38 0.08 260); /* marşrut xətti, linklər, thread */
 
@@ -98,11 +97,6 @@ h1, h2, h3 {
   box-shadow: var(--shadow-panel-lg);
 }
 
-/* Dispatch log-un waypoint-lərini birləşdirən marşrut xətti */
-.route-thread {
-  border-left: 1px dashed oklch(0.38 0.08 260 / 0.45);
-}
-
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.75); }
@@ -184,16 +178,6 @@ h1, h2, h3 {
   border: 1px solid var(--color-line);
   border-radius: 0.75rem;
 }
-.leaflet-bar a {
-  background: #fff;
-  color: oklch(0.22 0.03 260);
-  border-bottom-color: var(--color-line);
-}
-.leaflet-bar a:hover,
-.leaflet-bar a:focus {
-  background: var(--color-surface);
-  color: var(--color-primary-deep);
-}
 .leaflet-control-attribution {
   background: oklch(1 0 0 / 0.8) !important;
   color: var(--color-muted) !important;
@@ -229,6 +213,8 @@ h1, h2, h3 {
   .print-only {
     display: block;
     padding: 14mm;
+    /* Without this only the first page has a top and only the last one a bottom margin */
+    box-decoration-break: clone;
   }
   /* margin: 0 — brauzerin öz header/footer-i (URL, tarix) margin zonasında çəkilir,
      sıfırlayanda tam itir; kənar boşluğu .print-only padding-i verir */

@@ -1,18 +1,25 @@
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
+import type { Phase } from "../../streamState";
 import type { AgentMsg } from "../../types";
 import StreamLine, { type StreamLineMode } from "./StreamLine";
 
 interface Props {
   messages: AgentMsg[];
-  planning: boolean;
-  failed: boolean;
+  phase: Phase;
 }
+
+const PHASE_DOT: Record<Phase, string> = {
+  streaming: "typing-dot bg-primary",
+  waiting: "bg-muted",
+  done: "bg-ok",
+  failed: "bg-alert",
+};
 
 // Canlı log axını. Eyni anda yalnız BİR mesaj typewriter olur (FIFO);
 // typedUpTo id-watermark-ı hansı mesajların artıq tam göründüyünü izləyir.
-export default function ConsensusStream({ messages, planning, failed }: Props) {
+export default function ConsensusStream({ messages, phase }: Props) {
   const t = useT();
   const reduced = useReducedMotion();
   const [typedUpTo, setTypedUpTo] = useState(0);
@@ -59,6 +66,12 @@ export default function ConsensusStream({ messages, planning, failed }: Props) {
     return () => cancelAnimationFrame(raf);
   }, [activeId, messages.length]);
 
+  const planning = phase === "streaming";
+  const status = { streaming: t.statusActive, waiting: t.statusWaiting, done: t.statusIdle, failed: t.statusFailed };
+  // Yekun ştamp — typewriter növbəsi bitəndən sonra
+  const finished = (phase === "done" || phase === "failed") && messages.length > 0 && activeId == null;
+  const stamp = phase === "failed" ? t.missionFailed : t.missionComplete;
+
   const modeFor = (m: AgentMsg): StreamLineMode => {
     if (!m.live || m.id <= typedUpTo) return "static";
     if (m.id === activeId) return "typing";
@@ -72,50 +85,58 @@ export default function ConsensusStream({ messages, planning, failed }: Props) {
           {t.consensusStream}
         </span>
         <span className="flex items-center gap-1.5 font-mono text-[11px] text-muted">
-          <span
-            className={`h-2 w-2 rounded-full ${
-              planning ? "typing-dot bg-primary" : failed ? "bg-alert" : "bg-ok"
-            }`}
-          />
-          {planning ? t.statusActive : t.statusIdle}
+          <span className={`h-2 w-2 rounded-full ${PHASE_DOT[phase]}`} />
+          {status[phase]}
         </span>
       </header>
 
-      <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-        {messages.length === 0 && !planning && (
-          <p className="py-8 text-center font-mono text-xs text-muted">{t.chatEmpty}</p>
-        )}
-        {messages.map((m) => (
-          <StreamLine
-            key={m.id}
-            msg={m}
-            mode={modeFor(m)}
-            onTyped={() => setTypedUpTo((prev) => Math.max(prev, m.id))}
-          />
-        ))}
-        {planning && activeId == null && (
-          <div className="flex items-center gap-1.5 px-1 pt-2">
-            <span className="typing-dot h-1.5 w-1.5 rounded-full bg-primary" />
-            <span className="typing-dot h-1.5 w-1.5 rounded-full bg-primary" />
-            <span className="typing-dot h-1.5 w-1.5 rounded-full bg-primary" />
-          </div>
-        )}
+      {messages.length === 0 && !planning && (
+        <p className="py-8 text-center font-mono text-xs text-muted">{t.chatEmpty}</p>
+      )}
 
-        {/* Yekun ştamp — typewriter növbəsi bitəndən sonra */}
-        {!planning && messages.length > 0 && activeId == null && (
-          <motion.div
-            initial={reduced ? false : { opacity: 0, scale: 0.92 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ type: "spring", stiffness: 260, damping: 20 }}
-            className={`mt-3 rounded border py-2 text-center font-mono text-[10px] font-semibold tracking-[0.3em] ${
-              failed
-                ? "border-alert/60 bg-alert/5 text-alert"
-                : "border-ok/50 bg-ok/10 text-ok"
-            }`}
-          >
-            ✦ {failed ? t.missionFailed : t.missionComplete}
-          </motion.div>
-        )}
+      {/* The same talk for a screen reader: whole messages, because below they are typed letter by letter */}
+      <div role="log" aria-label={t.consensusStream} className="sr-only">
+        {messages.filter((m) => modeFor(m) === "static").map((m) => (
+          <p key={m.id}>
+            {t.agents[m.agent]}: {m.content}
+          </p>
+        ))}
+        {finished && <p>{stamp}</p>}
+      </div>
+
+      <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+        <div aria-hidden>
+          {messages.map((m) => (
+            <StreamLine
+              key={m.id}
+              msg={m}
+              mode={modeFor(m)}
+              onTyped={() => setTypedUpTo((prev) => Math.max(prev, m.id))}
+            />
+          ))}
+          {planning && activeId == null && (
+            <div className="flex items-center gap-1.5 px-1 pt-2">
+              <span className="typing-dot h-1.5 w-1.5 rounded-full bg-primary" />
+              <span className="typing-dot h-1.5 w-1.5 rounded-full bg-primary" />
+              <span className="typing-dot h-1.5 w-1.5 rounded-full bg-primary" />
+            </div>
+          )}
+
+          {finished && (
+            <motion.div
+              initial={reduced ? false : { opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ type: "spring", stiffness: 260, damping: 20 }}
+              className={`mt-3 rounded border py-2 text-center font-mono text-[10px] font-semibold tracking-[0.3em] ${
+                phase === "failed"
+                  ? "border-alert/60 bg-alert/5 text-alert"
+                  : "border-ok/50 bg-ok/10 text-ok"
+              }`}
+            >
+              ✦ {stamp}
+            </motion.div>
+          )}
+        </div>
       </div>
     </div>
   );

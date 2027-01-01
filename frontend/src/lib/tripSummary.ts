@@ -1,15 +1,15 @@
-import { DAY_COLORS } from "../components/MapView";
-import type { Lang } from "../i18n";
+import type { Translation } from "../i18n";
 import type { Trip } from "../types";
+import { dayColor } from "./dayColors";
 
-// "01 Dec → 03 Dec" in the interface language
-export function tripDates(trip: Trip, lang: Lang): string {
-  const fmt = (d: string) =>
-    new Date(`${d}T00:00:00`).toLocaleDateString(lang === "az" ? "az-AZ" : "en-GB", {
-      day: "2-digit",
-      month: "short",
-    });
-  return `${fmt(trip.start_date)} → ${fmt(trip.end_date)}`;
+// "01 Dec → 03 Dec" in the interface language. With our own month names: Chrome has none for
+// Azerbaijani and would write "M12 01"
+export function tripDates(trip: Trip, t: Translation): string {
+  const short = (iso: string) => {
+    const [, month, day] = iso.split("-");
+    return `${day} ${t.months[Number(month) - 1]}`;
+  };
+  return `${short(trip.start_date)} → ${short(trip.end_date)}`;
 }
 
 // "310 / 500 USD", or "— / 500 USD" while there is no finished plan
@@ -36,7 +36,7 @@ export function tripSketch(trip: Trip) {
   const c2 = n(16, 50, 40);
   const mid = n(20, 140, 50);
   const path = `M${x1} ${y1} C ${x1 + 50} ${c1}, ${mid - 30} ${c2}, ${mid} ${(y1 + y2) / 2} S ${x2 - 30} ${c1 + 10}, ${x2} ${y2}`;
-  const color = trip.status === "done" ? DAY_COLORS[h % DAY_COLORS.length] : "#b3bac7";
+  const color = trip.status === "done" ? dayColor(h + 1) : "#b3bac7";
   return { path, color, x1, y1, x2, y2 };
 }
 

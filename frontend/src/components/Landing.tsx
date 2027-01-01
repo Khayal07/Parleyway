@@ -112,6 +112,7 @@ export default function Landing({ onStart }: Props) {
   const [step, setStep] = useState(0);
   const timer = useRef<number | null>(null);
   const boardRef = useRef<HTMLElement | null>(null);
+  const observerRef = useRef<IntersectionObserver | null>(null);
 
   const play = useCallback(() => {
     if (timer.current) window.clearInterval(timer.current);
@@ -146,6 +147,7 @@ export default function Landing({ onStart }: Props) {
       { threshold: 0.3 },
     );
     io.observe(el);
+    observerRef.current = io;
     return () => io.disconnect();
   }, [play]);
 
@@ -154,6 +156,7 @@ export default function Landing({ onStart }: Props) {
   }, []);
 
   const watch = () => {
+    observerRef.current?.disconnect(); // or it starts over when the board scrolls into view
     boardRef.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
     play();
   };
@@ -239,7 +242,6 @@ export default function Landing({ onStart }: Props) {
 
         <div className="flex flex-wrap items-stretch gap-6 sm:gap-8">
           <div
-            aria-live="polite"
             className={`${posterFrame} mr-2 min-w-0 flex-[999_1_600px] px-3.5 pb-3 pt-1.5 font-mono sm:mr-0 sm:px-5 sm:pt-4`}
           >
             <div className="hidden grid-cols-[64px_130px_minmax(0,1fr)_132px] gap-3 border-b border-ink pb-2.5 text-[11px] tracking-[0.18em] text-primary-deep sm:grid">
@@ -249,13 +251,14 @@ export default function Landing({ onStart }: Props) {
                 </span>
               ))}
             </div>
-            <ol>
+            <ol aria-live="polite">
               {SCRIPT.map((row, i) => {
                 const a = AGENTS[row.agent];
                 const shown = step > i;
                 return (
                   <li
                     key={i}
+                    aria-hidden={!shown}
                     className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 border-b border-paper-line py-3 text-sm transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none sm:grid-cols-[64px_130px_minmax(0,1fr)_132px] sm:items-center ${
                       shown ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0"
                     }`}

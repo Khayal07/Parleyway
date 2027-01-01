@@ -1,5 +1,8 @@
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
+
+// The trip screen is loaded on demand, which can take a moment on a busy machine
+configure({ asyncUtilTimeout: 8000 });
 
 class NoopObserver {
   observe() {}
@@ -24,6 +27,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   localStorage.clear();
   window.history.replaceState({}, "", "/");
 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { listTrips, openTripStream } from "../api";
+import { getSharedTrip, getTrip, listTrips, login, openTripStream } from "../api";
 import { fakeApi, fakeStreams, FakeEventSource, reply } from "./helpers";
 
 describe("request errors are always codes the UI can translate", () => {
@@ -16,13 +16,29 @@ describe("request errors are always codes the UI can translate", () => {
   });
 });
 
+test("a plain read has no content type, which would cost a CORS preflight", async () => {
+  const sent: RequestInit[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    sent.push(init);
+    return reply({ token: "t", email: "a@b.c" });
+  });
+  await getSharedTrip("abc");
+  await login("a@b.c", "12345678");
+  expect(sent.map((i) => i.headers)).toEqual([{}, { "Content-Type": "application/json" }]);
+});
+
+test("an id from the address cannot point at another part of the API", async () => {
+  const calls = fakeApi(() => undefined);
+  await getTrip("../rates?x=").catch(() => {});
+  expect(calls).toEqual(["GET /api/trips/..%2Frates%3Fx%3D"]);
+});
+
 describe("trip stream", () => {
   let tickets: number;
   const handlers = () => ({
     onMessage: vi.fn(),
     onStatus: vi.fn(),
     onItinerary: vi.fn(),
-    onDone: vi.fn(),
     onError: vi.fn(),
     onAuthLost: vi.fn(),
   });
@@ -58,6 +74,7 @@ describe("trip stream", () => {
     await wait(10 * 60_000);
 
     expect(FakeEventSource.opened).toHaveLength(5);
+    expect(h.onStatus.mock.calls).toEqual([["waiting"]]);
     expect(h.onError.mock.calls).toEqual([["connection_lost"]]);
   });
 
