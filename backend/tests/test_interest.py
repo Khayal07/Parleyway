@@ -75,6 +75,7 @@ def names_per_day(raw_days, num_days=2, **kwargs):
 
 @pytest.mark.parametrize("first, second", [
     (1, 2), ("1", "2"), ("Day 1", "Day 2"), ("1.0", "2.0"), (0, 1), (None, None), (1, 1),
+    (12, 13), (1, 13),
 ])
 def test_day_numbers_the_model_may_send(first, second):
     raw = [{"day": first, "items": [{"name": "A"}]}, {"day": second, "items": [{"name": "B"}]}]

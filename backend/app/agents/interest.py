@@ -72,10 +72,11 @@ def _normalize_item(raw, must_visit: list[str] = ()) -> dict | None:
     return item
 
 
-def _day_numbers(raw_days: list[dict]) -> list[int]:
-    """The model's day numbers, or the list order when they make no sense (missing, repeated, from 0)."""
+def _day_numbers(raw_days: list[dict], num_days: int) -> list[int]:
+    """The model's day numbers, or the list order when they make no sense (missing, repeated, from 0,
+    or days of the month)."""
     numbers = [int(_number(d.get("day"), 0)) for d in raw_days]
-    if min(numbers, default=1) < 1 or len(set(numbers)) < len(numbers):
+    if min(numbers, default=1) < 1 or max(numbers, default=1) > num_days or len(set(numbers)) < len(numbers):
         return list(range(1, len(raw_days) + 1))
     return numbers
 
@@ -85,7 +86,7 @@ def normalize_days(
 ) -> list[dict]:
     """Days 1..N with clean activities: no excluded place, no place twice in the trip."""
     raw = _dicts(raw_days)
-    by_day = dict(zip(_day_numbers(raw), raw))
+    by_day = dict(zip(_day_numbers(raw, num_days), raw))
     seen: set[str] = set()
     days = []
     for d in range(1, num_days + 1):
