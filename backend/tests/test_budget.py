@@ -169,10 +169,19 @@ def test_trim_drops_the_most_expensive_until_it_fits():
     kept, dropped = budget.trim(make_trip(200.0), days, None)
     assert dropped == ["A"]
     assert budget.total_cost(make_trip(200.0), kept, None) == 200
-    kept, dropped = budget.trim(make_trip(10.0), days, None)
+    kept, dropped = budget.trim(make_trip(160.0), days, None)
     assert dropped == ["A", "C"]  # must-visit and the last stop of a day stay
     assert all(d["items"] for d in kept)
     assert len(days[0]["items"]) == 2  # the input is not modified
+
+
+def test_trim_leaves_the_plan_alone_when_the_budget_is_out_of_reach():
+    days = [
+        {"day": 1, "items": [make_item(name="A", est_cost=50), make_item(name="Must", est_cost=90, must_visit="Must")]},
+        {"day": 2, "items": [make_item(name="B", est_cost=40), make_item(name="Cheapest", est_cost=10)]},
+    ]
+    assert budget.trim(make_trip(100.0), days, None)[1] == ["A", "B"]  # 100 is the least it can cost
+    assert budget.trim(make_trip(99.0), days, None) == (days, [])
 
 
 def test_unknown_hotel_price_is_mentioned():

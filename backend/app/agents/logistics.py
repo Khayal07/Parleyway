@@ -92,6 +92,11 @@ def approval_message(stats: list[dict], lang: str = "en") -> str:
     return prompts.msg(lang, "logistics_ok", parts=parts)
 
 
+def objection_template(objections: list[dict], lang: str = "en") -> str:
+    """The objection without an LLM."""
+    return prompts.objection_lines(lang, objections)
+
+
 async def objection_message(city: str, objections: list[dict], lang: str = "en") -> tuple[str, LLMResult | None]:
     facts = f"City: {city}. Problems: " + "; ".join(
         f'Day {o["day"]} — {o["name"]}: {o["reason"]}' for o in objections
@@ -99,4 +104,4 @@ async def objection_message(city: str, objections: list[dict], lang: str = "en")
     try:
         return await ask_text(prompts.logistics_say_system(lang), facts)
     except Exception:
-        return prompts.objection_lines(lang, objections), None
+        return objection_template(objections, lang), None

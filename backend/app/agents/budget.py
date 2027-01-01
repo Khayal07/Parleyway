@@ -93,22 +93,23 @@ def check(trip: Trip, days: list[dict], lodging: dict | None = None) -> tuple[bo
 
 def trim(trip: Trip, days: list[dict], lodging: dict | None) -> tuple[list[dict], list[str]]:
     """(days, names left out). When the talks end over budget, the most expensive stops go until the
-    plan fits. Must-visit places and the last stop of a day stay."""
-    days = [{**d, "items": list(d["items"])} for d in days]
+    plan fits. Must-visit places and the last stop of a day stay. A budget that is out of reach even
+    then costs no stops."""
+    kept = [{**d, "items": list(d["items"])} for d in days]
     dropped: list[str] = []
     if _lodging_alone_is_over(trip, lodging):
         return days, dropped
-    while total_cost(trip, days, lodging) > float(trip.budget):
+    while total_cost(trip, kept, lodging) > float(trip.budget):
         candidates = [
-            (i["est_cost"], d, i) for d in days if len(d["items"]) > 1
+            (i["est_cost"], d, i) for d in kept if len(d["items"]) > 1
             for i in d["items"] if i["est_cost"] > 0 and not i.get("must_visit")
         ]
         if not candidates:
-            break
+            return days, []  # this was the lowest total there is
         _, day, item = max(candidates, key=lambda c: c[0])
         day["items"].remove(item)
         dropped.append(item["name"])
-    return days, dropped
+    return kept, dropped
 
 
 def approval_message(trip: Trip, total: float, lodging: dict | None = None) -> str:
@@ -132,6 +133,14 @@ def over_budget_message(trip: Trip, total: float, lodging: dict | None) -> str:
     )
 
 
+def objection_template(trip: Trip, total: float, objections: list[dict]) -> str:
+    """The objection without an LLM."""
+    return prompts.msg(
+        trip.language, "budget_obj_template", total=total, budget=float(trip.budget), cur=trip.currency,
+        items=prompts.objection_lines(trip.language, objections),
+    )
+
+
 async def objection_message(trip: Trip, total: float, objections: list[dict]) -> tuple[str, LLMResult | None]:
     facts = (
         f"Budget: {float(trip.budget)} {trip.currency} ({trip.travelers} travelers). Calculated total: {total} {trip.currency}. "
@@ -141,10 +150,4 @@ async def objection_message(trip: Trip, total: float, objections: list[dict]) ->
         return await ask_text(prompts.budget_say_system(trip.language), facts)
     except Exception:
         # LLM əlçatan olmasa danışıq template ilə davam edir
-        return (
-            prompts.msg(
-                trip.language, "budget_obj_template", total=total, budget=float(trip.budget), cur=trip.currency,
-                items=prompts.objection_lines(trip.language, objections),
-            ),
-            None,
-        )
+        return objection_template(trip, total, objections), None

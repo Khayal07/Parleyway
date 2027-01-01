@@ -10,6 +10,7 @@ import time
 import uuid
 from dataclasses import dataclass
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .agents import bases, budget, interest, logistics, planner
@@ -33,8 +34,9 @@ MAX_ROUNDS = 2
 FINISH_RESERVE_S = 45
 # Hotels are looked up around the city centre; a base farther out than this gets its own lookup
 HOTEL_LOOKUP_KM = 3.0
-# A must-visit place under another name ("Colosseum" / "Colosseo") is at the same spot
-SAME_SPOT_KM = 0.3
+# A must-visit place under another name ("Colosseum" / "Colosseo") is at the same spot. In a dense
+# centre the next sight can be under 200 m away, so the same spot has to be much closer than that
+SAME_SPOT_KM = 0.06
 
 
 async def emit(
@@ -167,16 +169,35 @@ async def run_trip_planning(trip_id: uuid.UUID, sessionmaker=None) -> None:
         except Exception as e:
             logger.exception("Planlaşdırma xətası (trip=%s)", trip_id)
             reason = "stopped_model" if isinstance(e, LLMError) else "stopped_generic"
-            # Xəta bildirişi özü də çökə bilər (bağlantı itib) — status "failed" hər halda qoyulmalıdır
+            saved = None
+            # Xəta bildirişi özü də çökə bilər (bağlantı itib) — son status hər halda qoyulmalıdır
             try:
                 await session.rollback()
-                await emit(session, trip_id, "system", 0, "info", msg(lang, reason))
+                # A plan that is already saved is finished, whatever broke after it
+                saved = await session.scalar(select(Itinerary).where(Itinerary.trip_id == trip_id))
+                if saved is not None:
+                    await _close_saved_plan(session, trip, saved)
+                else:
+                    await emit(session, trip_id, "system", 0, "info", msg(lang, reason))
             except Exception:
                 logger.exception("Xəta mesajı yazıla bilmədi (trip=%s)", trip_id)
+            status = "failed" if saved is None else "done"
             try:
-                await set_status(session, trip, "failed")
+                await set_status(session, trip, status)
             except Exception:
-                logger.exception("Status 'failed' yazıla bilmədi (trip=%s)", trip_id)
+                logger.exception("Status '%s' yazıla bilmədi (trip=%s)", status, trip_id)
+
+
+async def _close_saved_plan(session: AsyncSession, trip: Trip, saved: Itinerary) -> None:
+    """The closing words of a run that broke after saving its plan, unless they are there already."""
+    await session.refresh(trip)  # expired by the rollback
+    said = await session.scalar(
+        select(AgentMessage.id).where(AgentMessage.trip_id == trip.id, AgentMessage.role == "final").limit(1)
+    )
+    if said is None:
+        total_cost = float(saved.total_cost)
+        say = planner.template_message(trip, saved.days, total_cost)
+        await emit(session, trip.id, "planner", 99, "final", say, _final_payload(saved.days, total_cost, saved.lodging))
 
 
 async def _run(session: AsyncSession, trip: Trip) -> None:
@@ -312,32 +333,40 @@ async def _negotiate(run: Run, days: list[dict]) -> list[dict]:
         budget_ok, total, budget_objs = budget.check(trip, days, lodging=run.lodging)
         logistics_ok, stats, logistics_objs = logistics.check(days, trip.language, run.ctx)
         objections = budget_objs + logistics_objs
-        out_of_time = run.time_left() <= 0
+        out_of_time = run.time_left() <= 0  # then templates word the objections
         talk = bool(objections) and round_no <= MAX_ROUNDS and not out_of_time
 
         # The objections are facts from the code, so their wording and the answer to them can be
         # written at the same time; the chat still shows them in order
         async with asyncio.TaskGroup() as tasks:
-            budget_text = tasks.create_task(budget.objection_message(trip, total, budget_objs)) if budget_objs else None
+            budget_text = (
+                tasks.create_task(budget.objection_message(trip, total, budget_objs))
+                if budget_objs and not out_of_time else None
+            )
             logistics_text = (
                 tasks.create_task(logistics.objection_message(trip.city, logistics_objs, trip.language))
-                if logistics_objs else None
+                if logistics_objs and not out_of_time else None
             )
             revision = tasks.create_task(_revise(run, days, objections)) if talk else None
 
             if budget_ok:
                 await run.say("budget", round_no, "approval", budget.approval_message(trip, total, run.lodging))
             else:
-                text, llm = (
-                    await budget_text if budget_text
-                    else (budget.over_budget_message(trip, total, run.lodging), None)
-                )
+                if budget_text:
+                    text, llm = await budget_text
+                elif budget_objs:
+                    text, llm = budget.objection_template(trip, total, budget_objs), None
+                else:
+                    text, llm = budget.over_budget_message(trip, total, run.lodging), None
                 await run.note_fallback("budget", round_no, llm)
                 await run.say("budget", round_no, "objection", text, {"objections": budget_objs, "total": total})
             if logistics_ok:
                 await run.say("logistics", round_no, "approval", logistics.approval_message(stats, trip.language))
             else:
-                text, llm = await logistics_text
+                text, llm = (
+                    await logistics_text if logistics_text
+                    else (logistics.objection_template(logistics_objs, trip.language), None)
+                )
                 await run.note_fallback("logistics", round_no, llm)
                 await run.say("logistics", round_no, "objection", text, {"objections": logistics_objs})
 
@@ -414,4 +443,8 @@ async def _finish(run: Run, days: list[dict], weather: list[dict | None]) -> Non
     except TimeoutError:
         say, llm = planner.template_message(trip, schedule, total_cost), None
     await run.note_fallback("planner", 99, llm)
-    await run.say("planner", 99, "final", say, {"days": schedule, "total_cost": total_cost, "lodging": lodging})
+    await run.say("planner", 99, "final", say, _final_payload(schedule, total_cost, lodging))
+
+
+def _final_payload(schedule: list[dict], total_cost: float, lodging: dict | None) -> dict:
+    return {"days": schedule, "total_cost": total_cost, "lodging": lodging}

@@ -334,6 +334,39 @@ async def test_missing_must_visit_is_reported(session, patched):
     assert "Could not fit from your must-visit list: Ostia Antica." in texts
 
 
+async def test_the_place_next_door_is_not_the_must_visit_one(session, patched):
+    cistern, hagia_sophia = (41.0084, 28.9779), (41.0086, 28.9802)  # 190 m apart
+
+    async def fake_geocode(name, city=""):
+        return hagia_sophia if name == "Hagia Sophia" else cistern
+
+    patched.setattr(orch, "geocode", fake_geocode)
+    days = [
+        {"day": 1, "items": [make_item(name="Basilica Cistern", lat=cistern[0], lon=cistern[1])]},
+        {"day": 2, "items": []},
+    ]
+    proposes(patched, days)
+    trip = make_trip()
+    trip.must_visit = ["Hagia Sophia"]
+    _, _, texts = await plan(session, trip)
+    assert "Could not fit from your must-visit list: Hagia Sophia." in texts
+
+
+async def test_budget_out_of_reach_keeps_the_stops_and_says_so(session, patched):
+    async def template(trip, schedule, total_cost):
+        return orch.planner.template_message(trip, schedule, total_cost), None
+
+    patched.setattr(orch.planner, "summary_message", template)
+    days = expensive_days()
+    days[1]["items"][0]["est_cost"] = 200  # the only stop of its day, so it stays
+    proposes(patched, days)
+    revises(patched, days)
+    names, total, texts = await plan(session, make_trip(budget=100.0))
+    assert names == [["Opera", "Pantheon"], ["Trevi"]] and total == 510
+    assert not any(t.startswith("Left out to stay within the budget") for t in texts)
+    assert "over your budget of 100.0 USD" in texts[-1]
+
+
 async def test_run_short_of_time_finishes_with_what_it_has(session, patched):
     patched.setattr(orch.settings, "planning_timeout_s", orch.FINISH_RESERVE_S)
     proposes(patched, expensive_days())
@@ -341,6 +374,23 @@ async def test_run_short_of_time_finishes_with_what_it_has(session, patched):
     _, total, texts = await plan(session, make_trip(budget=100.0))
     assert any(t.startswith("Planning is taking too long") for t in texts)
     assert total == 15
+
+
+async def test_run_short_of_time_words_its_objections_without_a_model(session, patched):
+    async def no_model(*args, **kwargs):
+        raise AssertionError("no time for this")
+
+    patched.setattr(orch.settings, "planning_timeout_s", orch.FINISH_RESERVE_S)
+    patched.setattr(orch.budget, "objection_message", no_model)
+    patched.setattr(orch.logistics, "objection_message", no_model)
+    days = expensive_days() + [{"day": 3, "items": []}]
+    days[1]["items"] += [make_item(name=n, est_cost=0, duration_min=600, lat=41.9, lon=12.5) for n in "AB"]
+    proposes(patched, days)
+    trip = make_trip(budget=100.0)
+    trip.end_date = date(2026, 7, 22)
+    _, _, texts = await plan(session, trip)
+    assert any(t.startswith("Total cost 315 USD exceeds the budget") and "Opera" in t for t in texts)
+    assert any(t.startswith("Day 2") and "does not fit the time available" in t for t in texts)
 
 
 async def test_slow_closing_words_do_not_lose_the_plan(session, patched):
@@ -415,3 +465,63 @@ async def test_user_hears_about_a_failure_after_a_database_error(engine, patched
     async with maker() as s:
         assert (await contents(s, trip.id))[-1].startswith("Gözlənilməz xəta")
         assert (await s.get(Trip, trip.id)).status == "failed"
+
+
+async def last_messages(maker, trip_id):
+    async with maker() as s:
+        rows = await s.scalars(select(AgentMessage).where(AgentMessage.trip_id == trip_id).order_by(AgentMessage.id))
+        return rows.all(), (await s.get(Trip, trip_id)).status
+
+
+async def saved_trip(maker):
+    async with maker() as s:
+        trip = make_trip()
+        s.add(trip)
+        await s.commit()
+        return trip.id
+
+
+@pytest.mark.parametrize("failure", ["time limit", "error"])
+async def test_a_saved_plan_is_done_even_if_the_run_breaks_after_it(engine, patched, failure):
+    """The time limit of the whole run may end it while the closing words are still being written."""
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def closing_words(trip, schedule, total_cost):
+        if failure == "error":
+            raise RuntimeError("broken")
+        await asyncio.sleep(60)
+
+    patched.setattr(orch.planner, "summary_message", closing_words)
+    patched.setattr(orch.settings, "planning_timeout_s", 2)
+    proposes(patched, cheap_days(), nightly=80.0)
+    trip_id = await saved_trip(maker)
+    await orch.run_trip_planning(trip_id, maker)
+
+    messages, status = await last_messages(maker, trip_id)
+    async with maker() as s:
+        itinerary = await s.scalar(select(Itinerary).where(Itinerary.trip_id == trip_id))
+    last = messages[-1]
+    assert status == "done"
+    assert (last.agent, last.round, last.role) == ("planner", 99, "final")
+    assert last.content.startswith("The final route is ready: 2 days, total cost ~115.0 USD")
+    assert last.payload == {"days": itinerary.days, "total_cost": 115.0, "lodging": itinerary.lodging}
+    assert not any(m.content.startswith(("Unexpected", "The AI models")) for m in messages)
+
+
+async def test_closing_words_are_not_said_twice(engine, patched):
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    set_status = orch.set_status
+
+    async def breaks_at_the_end(session, trip, status):
+        if status == "done":
+            patched.setattr(orch, "set_status", set_status)
+            raise RuntimeError("connection lost")
+        await set_status(session, trip, status)
+
+    patched.setattr(orch, "set_status", breaks_at_the_end)
+    proposes(patched, cheap_days())
+    trip_id = await saved_trip(maker)
+    await orch.run_trip_planning(trip_id, maker)
+    messages, status = await last_messages(maker, trip_id)
+    assert status == "done"
+    assert [m.content for m in messages if m.role == "final"] == ["final say"]
