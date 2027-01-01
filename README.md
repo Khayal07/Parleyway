@@ -4,7 +4,7 @@
 
 **Live demo:** [parleyway.vercel.app](https://parleyway.vercel.app)
 
-A multi-agent AI system that builds an optimal travel itinerary from your budget, dates, interests and group size. Four agents (Interest, Budget, Logistics, Planner) "talk" to each other to resolve conflicts and shape the final route — the whole negotiation is streamed **live** to the user (SSE), and the route is visualised on a map.
+A multi-agent AI system that builds an optimal travel itinerary from your budget, dates, interests and group size. Four agents (Interest, Budget, Logistics, Planner) "talk" to each other to resolve conflicts and shape the final route — the whole negotiation is streamed **live** to the user (SSE), and the trip is drawn over a 3D view of the city.
 
 ## How it works
 
@@ -54,7 +54,9 @@ All of this is deterministic code: no extra LLM calls. It adds one Geoapify call
 - **Backend:** FastAPI (Python 3.12), SQLAlchemy async, SSE streaming
 - **DB:** PostgreSQL 16
 - **LLM:** OpenAI `gpt-6-luna` (primary) + OpenRouter free models (automatic fallback)
-- **Frontend:** React 19 + Vite + Tailwind CSS 4, Leaflet (OpenStreetMap tiles), EN/AZ language switch
+- **Frontend:** React 19 + Vite + Tailwind CSS 4, EN/AZ language switch
+- **Map:** MapLibre GL + [OpenFreeMap](https://openfreemap.org) vector tiles (free, no API key) for the 3D city; Leaflet +
+  OpenStreetMap tiles as the flat map for devices without WebGL 2
 - **Geocoding:** Nominatim (OpenStreetMap) — free, no API key
 - **Hosting:** Vercel (frontend + FastAPI as a Vercel Function) and Neon Postgres
 - **Local:** Docker Compose, 3 services (db, backend, frontend)
@@ -153,28 +155,42 @@ If the OpenAI call fails (rate limit, key error, timeout), the system automatica
 
 Try it at [parleyway.vercel.app](https://parleyway.vercel.app) (sign-up takes an email and a password), or run it locally:
 
+No account yet? **Watch them argue** on the landing page (or `/?sample`) replays a real run for Istanbul.
+
 1. Pick a city (e.g. "Rome"), a date range (max 7 days), budget, group size and interests
-2. Press **"Launch the agents"**
-3. Watch the agents negotiate live next to the map (on a phone: the **War Room** tab) — proposals, objections (`OBJECTION`), approvals (`APPROVED`) and the final decision
-4. Each day's route is drawn on the map in its own colour; click the day tabs to focus
-5. Play the route animation, drag the timeline, or open the **budget simulator** to explore cheaper variants (see [Interactive map & itinerary](#interactive-map--itinerary))
-6. Switch the interface language (EN/AZ) in the header — agents reply in the selected language
+2. Press **Let them argue**
+3. Watch the agents negotiate live: every place is a column as high as its price, and a striped column is one that an
+   agent refused. Beside it stands the price of the plan against your budget
+4. Press **Open the trip**: a timetable on the right, the city behind it, the hours of the day at the bottom
+5. Press **Play route**, drag the bar of the day, or open **Spend less** to explore a cheaper plan
+   (see [The trip screen](#the-trip-screen))
+6. Switch the interface language (EN/AZ) in the header. Agents reply in the language the trip was started in
 
-## Interactive map & itinerary
+## The trip screen
 
-Once the negotiation finishes, the map turns into a small mission-control HUD. Everything below is plain code — **no extra LLM calls**. Saving an edit and sharing go through the API, the rest runs in the browser:
+Everything below is plain code with **no extra LLM calls**. Saving an edit and sharing go through the API, the rest runs in the browser:
 
-- **Day filter** — colour-coded chips focus a single day or show all.
-- **Hotels and airport** — a square "H" marker per hotel base (H1/H2 with two), an ✈ airport marker, and dashed transfer lines; each day's route runs hotel → stops → hotel. The airport only comes into view when day 1 or the last day is selected.
-- **Budget allocation gauge** — a radial breakdown of lodging / transfers / food / fun vs. reserve; turns red when over budget.
-- **Mission timeline** — drag the scrubber to fly the camera along the route stop by stop.
-- **Live route animation** — press **Play route** and a marker travels the selected day's path while the trail draws behind it.
-- **Budget simulator** — a "what-if" slider. As you tighten the budget, the plan live-drops its most expensive non-essential stops (food, lodging and must-visit places are kept, and every day keeps at least one stop). **Apply** persists the trimmed plan via the validated itinerary endpoint; **A/B** opens a side-by-side comparison of the current vs. simulated plan (cost delta + removed places).
-- **Drag & drop editing** — reorder or remove stops in the itinerary drawer with the mouse, a long press on a touch screen, or the keyboard; times recalculate automatically. An edit is never blocked, but if day 1 no longer fits after the landing or the last day runs past the time to leave for the airport, that day shows a warning.
-- **Read-only share** — the owner mints a token; anyone with `/?share=TOKEN` gets a view-only replay (no auth, no editing) until the owner turns the link off.
-- **Trip address** — an open trip has its own address (`/?trip=ID`), so reload and back work; only its owner can open it.
+- **The city.** Works for any place the map knows. The route follows the streets of the map where it can, otherwise it is
+  a straight dashed line. The light is that of the real sun in that city at that hour.
+- **Day filter.** One day or all of them; the other days turn faint.
+- **The bar of the day.** Drag it to fly along the route: the clock, the camera and the daylight move with it.
+  **Play route** does it by itself.
+- **Hotels and airport.** Each day's route runs hotel → stops → hotel, with transfers as dashed lines.
+- **Money.** What is left of the budget, and how transfers, hotel, food and places share it.
+- **Spend less.** A "what-if" slider: as you lower the price, the plan drops its most expensive non-essential stops
+  (food, hotel and must-visit places are kept, and every day keeps at least one stop). **Compare** shows both plans side
+  by side, **Apply** saves the cheaper one. It never invents new places.
+- **Drag & drop editing.** Reorder or remove stops with the mouse, a long press on a touch screen, or the keyboard; times
+  recalculate automatically. An edit is never blocked, but if day 1 no longer fits after the landing or the last day runs
+  past the time to leave for the airport, that day shows a warning.
+- **Read-only share.** The owner makes a link; anyone with `/?share=TOKEN` sees the plan (no account, no editing) until
+  the owner turns the link off.
+- **Trip address.** An open trip has its own address (`/?trip=ID`), so reload and back work; only its owner can open it.
+- **Weather, currency, print.** The forecast per day, prices in other currencies, and a plain black on white page for paper or PDF.
 
-The budget simulator and A/B comparison never invent new places — they only trim from the already-approved itinerary, so applying a variant reuses the same server-side validation as manual drag & drop.
+**Slow or old device?** The 3D code loads only on the landing page and on a trip. Without WebGL 2, with the browser's data
+saver, or when the device draws the city too slowly, a trip shows a flat map instead. Reduced motion is respected.
+The design rules are in [DESIGN.md](DESIGN.md).
 
 ## Tests
 
@@ -215,16 +231,25 @@ backend/tests/       # pytest
 backend/tools/       # compare_models.py
 frontend/src/
 ├── components/
-│   ├── hud/         # BudgetGauge, BudgetSlider, ABCompare, TimelineScrubber, ItineraryDrawer
-│   ├── itinerary/   # one day, one stop, the hotel block
-│   ├── warroom/     # live agent negotiation panels
-│   ├── MapView.tsx  # Leaflet map + route animation (RoutePlayer)
-│   └── MapCanvas.tsx# map + HUD orchestration
-├── lib/             # budget.ts (allocation), optimize.ts (budget simulator), lodging.ts (hotel bases), mapPadding.ts
+│   ├── home/        # landing, form, My trips, sample run, dead share link
+│   ├── trip/        # the trip screen: talk, timetable, bar of the day, money
+│   ├── map/         # 3D city, flat map or still picture, whichever the device can show
+│   └── Glass.tsx    # the floating panels and buttons
+├── scene/           # the 3D city: MapLibre plus our own houses, light, columns and route (loaded on demand)
+├── hooks/           # playback, budget simulator, phone sheet, sharing
+├── lib/             # daybook.ts (the plan as a timetable), optimize.ts (cheaper plans), lodging.ts, daylight.ts, glass.ts
+├── sample/          # the recorded Istanbul run of the landing page
+├── styles/          # design tokens and styles
 ├── __tests__/       # Vitest + Testing Library
 ├── i18n.ts          # EN/AZ translations
 └── api.ts           # fetch + EventSource (VITE_API_URL for a separate API origin)
 ```
+
+## Map data and font
+
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, tiles by
+[OpenFreeMap](https://openfreemap.org) in the [OpenMapTiles](https://openmaptiles.org) schema.
+The font is Commissioner, under the SIL Open Font License 1.1 (`frontend/src/assets/fonts/Commissioner-OFL.txt`).
 
 ## License
 
