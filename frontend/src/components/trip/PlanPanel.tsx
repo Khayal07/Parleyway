@@ -89,7 +89,17 @@ export default function PlanPanel(props: Props) {
   }, [currentRow, stop]);
 
   return (
-    <Glass as="section" read plain={!!sheet} boxRef={sheet?.ref} className="plan" aria-label={t.plan} data-avoid="">
+    // A new element when a tablet is turned: the panel must not keep the place of the sheet
+    <Glass
+      key={sheet ? "sheet" : "panel"}
+      as="section"
+      read
+      plain={!!sheet}
+      boxRef={sheet?.ref}
+      className="plan"
+      aria-label={t.plan}
+      data-avoid=""
+    >
       {sheet && (
         <div className="sheet-top" {...sheet.handle}>
           <button

@@ -303,6 +303,17 @@ describe("the finished plan", () => {
     finger("pointerup", 100);
     expect(parseFloat(sheet.style.translate.split(" ").at(-1)!)).toBe(0);
   });
+
+  test("a turned tablet shows the panel in its place, not where the sheet was", async () => {
+    media("narrow");
+    await open(rome);
+    expect(document.querySelector<HTMLElement>(".plan")!.style.translate).not.toBe("");
+    media();
+    fireEvent(window, new Event("resize"));
+    fireEvent.keyDown(dial(), { key: "ArrowRight" });
+    expect(document.querySelector(".sheet-top")).toBeNull();
+    expect(document.querySelector<HTMLElement>(".plan")!.style.translate).toBe("");
+  });
 });
 
 describe("while the agents argue", () => {
