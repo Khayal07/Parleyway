@@ -350,7 +350,9 @@ async def _negotiate(run: Run, days: list[dict]) -> list[dict]:
             revision = tasks.create_task(_revise(run, days, objections)) if talk else None
 
             if budget_ok:
-                await run.say("budget", round_no, "approval", budget.approval_message(trip, total, run.lodging))
+                await run.say(
+                    "budget", round_no, "approval", budget.approval_message(trip, total, run.lodging), {"total": total},
+                )
             else:
                 if budget_text:
                     text, llm = await budget_text

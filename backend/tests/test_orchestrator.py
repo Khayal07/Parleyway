@@ -119,6 +119,11 @@ async def test_happy_path(session, patched):
     itin = (await session.execute(select(Itinerary).where(Itinerary.trip_id == trip.id))).scalar_one()
     # aktivliklər 35 + otel (1 gecə × 1 otaq × 80) = 115
     assert itin.total_cost == 115.0
+    # The screen shows the price the agent approved, so the message carries it
+    approval = await session.scalar(
+        select(AgentMessage).where(AgentMessage.trip_id == trip.id, AgentMessage.agent == "budget")
+    )
+    assert approval.payload == {"total": 115.0}
     (stay,) = itin.lodging["stays"]
     assert (stay["nights"], stay["nightly_est"], stay["total"]) == (1, 80.0, 80.0)
     assert stay["name"] is None  # no hotels found: an unnamed spot at the stops' centroid
