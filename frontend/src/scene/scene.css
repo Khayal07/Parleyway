@@ -1,0 +1,109 @@
+/* The 3D city: map, labels and credit. Colours of the labels can be changed through variables. */
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.scene-map,
+.scene-labels {
+  position: absolute;
+  inset: 0;
+}
+.scene-map {
+  opacity: 0;
+  transition: opacity 0.5s;
+  touch-action: none;
+}
+.scene[data-ready] .scene-map {
+  opacity: 1;
+}
+/* What MapLibre needs from its own stylesheet */
+.scene-map .maplibregl-canvas-container,
+.scene-map .maplibregl-canvas {
+  position: absolute;
+  inset: 0;
+  outline: none;
+  cursor: grab;
+}
+.scene-map .maplibregl-canvas:active {
+  cursor: grabbing;
+}
+.scene-map .maplibregl-control-container {
+  display: none;
+}
+
+.scene-labels {
+  pointer-events: none;
+}
+.scene-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  border: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--scene-label-ink, rgb(11 32 48));
+  background: var(--scene-label, #fff);
+  box-shadow: 0 1px 4px rgb(10 20 30 / 0.3);
+  cursor: pointer;
+  pointer-events: auto;
+  will-change: transform;
+}
+/* a finger needs more than the small label */
+.scene-label::after {
+  content: "";
+  position: absolute;
+  inset: -10px -4px;
+}
+.scene-label[hidden] {
+  display: none;
+}
+.scene-label strong {
+  font-weight: 600;
+}
+.scene-label span {
+  font-weight: 400;
+  white-space: pre;
+}
+.scene-label--chosen {
+  color: #fff;
+  background: var(--scene-chosen, rgb(190 34 24));
+}
+.scene-label--refused {
+  color: #fff;
+  background: var(--scene-refused, rgb(16 32 48));
+}
+
+.scene-credit {
+  position: absolute;
+  z-index: 2;
+  left: var(--credit-left, 24px);
+  bottom: var(--credit-bottom, 8px);
+  margin: 0;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  color: rgb(11 32 48);
+  background: rgb(255 255 255 / 0.8);
+}
+.scene-credit a {
+  color: inherit;
+  text-decoration: none;
+}
+.scene-credit a:hover,
+.scene-credit a:focus-visible {
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-map {
+    transition: none;
+  }
+}
