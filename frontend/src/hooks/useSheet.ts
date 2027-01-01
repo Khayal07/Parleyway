@@ -8,7 +8,7 @@ const ORDER: SheetStop[] = ["full", "half", "peek"];
 
 /** The sheet of a phone: three heights, dragged with a finger or switched with a button. */
 export function useSheet(windowHeight: number) {
-  const ref = useRef<HTMLElement | null>(null);
+  const box = useRef<HTMLElement | null>(null);
   const [stop, setStop] = useState<SheetStop>("half");
   const drag = useRef<{ id: number; y: number; from: number; last: number; at: number; speed: number } | null>(null);
 
@@ -19,11 +19,21 @@ export function useSheet(windowHeight: number) {
     peek: Math.max(0, height - PEEK),
   };
   const place = (y: number, glide: boolean) => {
-    ref.current?.classList.toggle("glide", glide);
-    ref.current?.style.setProperty("--y", `${y}px`);
+    box.current?.classList.toggle("glide", glide);
+    // Not through a variable: everything in the sheet would be styled again on every move
+    if (box.current) box.current.style.translate = `0 ${y}px`;
   };
 
-  useEffect(() => place(offset[stop], true));
+  // React hands over the same element after every drawing; only a new one has to be put in its place
+  const ref = (node: HTMLElement | null) => {
+    if (!node || node === box.current) return;
+    box.current = node;
+    place(offset[stop], false);
+  };
+  useEffect(() => {
+    if (!drag.current) place(offset[stop], true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stop, windowHeight]);
 
   const onPointerDown = (e: ReactPointerEvent) => {
     if ((e.target as Element).closest("input, button:not(.grip), a")) return;

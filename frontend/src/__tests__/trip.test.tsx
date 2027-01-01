@@ -284,6 +284,25 @@ describe("the finished plan", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pantheon" })); // the sheet makes room for the place
     expect(grip.getAttribute("aria-expanded")).toBe("false");
   });
+
+  test("the sheet stays under the finger while the route plays", async () => {
+    media("narrow");
+    await open(rome);
+    const sheet = document.querySelector<HTMLElement>(".plan")!;
+    const top = sheet.querySelector(".sheet-top")!;
+    (top as HTMLElement).setPointerCapture = () => {};
+    const finger = (type: string, clientY: number) =>
+      fireEvent(top, Object.assign(new MouseEvent(type, { bubbles: true, clientY }), { pointerId: 1 }));
+    const start = parseFloat(sheet.style.translate.split(" ")[1]);
+    finger("pointerdown", 500);
+    finger("pointermove", 400);
+    const held = sheet.style.translate;
+    expect(parseFloat(held.split(" ")[1])).toBe(start - 100);
+    fireEvent.keyDown(dial(), { key: "ArrowRight" }); // the clock moves on, the screen is drawn again
+    expect(sheet.style.translate).toBe(held);
+    finger("pointerup", 100);
+    expect(parseFloat(sheet.style.translate.split(" ").at(-1)!)).toBe(0);
+  });
 });
 
 describe("while the agents argue", () => {

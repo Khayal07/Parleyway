@@ -36,7 +36,7 @@
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
     animation: none;
-    translate: 0 var(--y, 400px);
+    translate: 0 400px; /* hooks/useSheet.ts moves it */
     will-change: translate;
   }
   .trip-screen .plan.glide { transition: translate 0.5s cubic-bezier(0.2, 1.1, 0.3, 1); }

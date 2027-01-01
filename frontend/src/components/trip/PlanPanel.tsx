@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { memo, useEffect, useRef, type ReactNode } from "react";
 import type { Share } from "../../hooks/useShare";
 import type { useSheet } from "../../hooks/useSheet";
 import { useT } from "../../i18n";
@@ -26,7 +26,7 @@ interface Props {
 }
 
 /** Where the travellers sleep, what the numbers mean, and the same sum in other currencies. */
-function SmallPrint({ itinerary, currency, editable }: { itinerary: Itinerary; currency: string; editable: boolean }) {
+const SmallPrint = memo(function SmallPrint({ itinerary, currency, editable }: { itinerary: Itinerary; currency: string; editable: boolean }) {
   const t = useT();
   const rates = useRates(currency);
   const { lodging } = itinerary;
@@ -67,7 +67,7 @@ function SmallPrint({ itinerary, currency, editable }: { itinerary: Itinerary; c
       {editable && <p>{t.dragHint}</p>}
     </div>
   );
-}
+});
 
 /** The finished plan: the days, the timetable and the money. */
 export default function PlanPanel(props: Props) {

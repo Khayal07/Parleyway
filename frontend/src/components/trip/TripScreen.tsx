@@ -1,5 +1,5 @@
 import { useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useBudgetSim } from "../../hooks/useBudgetSim";
 import { useNarrow } from "../../hooks/useNarrow";
 import { usePlayback } from "../../hooks/usePlayback";
@@ -106,6 +106,30 @@ export default function TripScreen(props: Props) {
     chooseDay(0); // the whole trip, because places can go on any day
     sim.open();
   };
+
+  // While the route plays this screen is drawn thirty times a second, but the list, by far its biggest
+  // part, only when another row is the current one
+  const latest = useRef({ select, onItineraryChange, onError });
+  latest.current = { select, onItineraryChange, onError };
+  const editable = !readOnly && phase === "done" && !sim.preview;
+  const currentRow = now?.row?.id;
+  const timetable = useMemo(
+    () =>
+      shown && (
+        <Timetable
+          tripId={trip.id}
+          itinerary={shown}
+          pages={visible}
+          currency={trip.currency}
+          currentRow={currentRow}
+          editable={editable}
+          onSelect={(to) => latest.current.select(to)}
+          onChange={(it) => latest.current.onItineraryChange(it)}
+          onError={(e) => latest.current.onError(e)}
+        />
+      ),
+    [trip.id, trip.currency, shown, visible, currentRow, editable],
+  );
 
   // ---------- the city behind it ----------
   const talkScene = useTalkScene(talk, city, trip.currency, t);
@@ -216,23 +240,13 @@ export default function TripScreen(props: Props) {
             day={day}
             onDay={chooseDay}
             share={readOnly ? null : share}
-            currentRow={now?.row?.id}
+            currentRow={currentRow}
             sheet={narrow ? sheet : null}
             dial={dial}
             foot={foot}
-            editable={!readOnly && phase === "done" && !sim.preview}
+            editable={editable}
           >
-            <Timetable
-              tripId={trip.id}
-              itinerary={shown!}
-              pages={visible}
-              currency={trip.currency}
-              currentRow={now?.row?.id}
-              editable={!readOnly && phase === "done" && !sim.preview}
-              onSelect={select}
-              onChange={onItineraryChange}
-              onError={onError}
-            />
+            {timetable}
           </PlanPanel>
         </>
       ) : (

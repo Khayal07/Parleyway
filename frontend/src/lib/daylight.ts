@@ -4,7 +4,9 @@ import type { LatLon, Sun } from "../scene/types";
 import { zoneAt } from "../scene/zone";
 
 /** Paints the page in the light of the sun: the sky behind the map, and the glass and its letters. */
-export function useDaylight({ alt }: Sun) {
+export function useDaylight(sun: Sun) {
+  // Half a degree cannot be seen, and every new colour makes the browser style the whole page again
+  const alt = Math.round(sun.alt * 2) / 2;
   useLayoutEffect(() => {
     const c = colours(alt);
     const root = document.documentElement;

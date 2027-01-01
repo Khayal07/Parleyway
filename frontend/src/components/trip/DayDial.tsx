@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { useT } from "../../i18n";
+import { useWindowSize } from "../../hooks/useWindowSize";
 import { skyAt } from "../../lib/daylight";
 import { clock, clockHours, type DayPage, type Moment } from "../../lib/daybook";
 import type { LatLon } from "../../scene/types";
@@ -74,6 +75,8 @@ export default function DayDial({ pages, hours: [from, to], city, zone, moment, 
   };
 
   // A name that would touch the one before it is left out: the list beside the map has them all
+  const names = single ? stops.map((s) => s.title).join("|") : "";
+  const { width } = useWindowSize();
   useLayoutEffect(() => {
     let edge = -12;
     for (const el of box.current?.querySelectorAll<HTMLElement>(".lab") ?? []) {
@@ -83,7 +86,7 @@ export default function DayDial({ pages, hours: [from, to], city, zone, moment, 
       if (fits) edge = x + el.offsetWidth;
       else el.style.visibility = "hidden";
     }
-  });
+  }, [names, pages, width]);
 
   const ticks = single
     ? [9, 12, 15, 18, 21].filter((h) => h * 60 >= from && h * 60 <= to - 60).map((h) => ({ x: left(0, h * 60), text: `${h}:00` }))
