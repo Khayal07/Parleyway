@@ -172,6 +172,7 @@ The budget simulator and A/B comparison never invent new places — they only tr
 - `GET /api/trips/{id}` — trip + all messages + final itinerary
 - `PATCH /api/trips/{id}/itinerary` — reorder/remove existing stops (deterministic reschedule, no LLM); used by drag & drop and the budget simulator's **Apply**
 - `POST /api/trips/{id}/share` — mint (or return) a read-only share token for the owner
+- `DELETE /api/trips/{id}/share` — turn the share link off; sharing again makes a new link
 - `GET /api/trips/shared/{token}` — public read-only trip view (no auth, IP rate-limited)
 - `GET /api/rates?base=...` — public currency rates for the share view
 - `GET /api/health` (also `/health`), `GET /debug/llm` (debug only) — service checks

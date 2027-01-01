@@ -1,5 +1,11 @@
 """Oxu-yalnız paylaşma linki: token yaratma (sahiblik) və public görünüş (auth-suz)."""
 
+import uuid
+
+import pytest
+
+from app.config import settings
+
 from .conftest import register_user
 from .test_api_trips import make_done_trip, owner_id
 
@@ -53,3 +59,29 @@ async def test_shared_view_rate_limited(client):
     for _ in range(SHARE_LIMIT + 5):
         statuses.add((await client.get("/api/trips/shared/xxx")).status_code)
     assert 429 in statuses
+
+
+@pytest.mark.parametrize("method", ["GET", "POST", "PATCH", "DELETE"])
+async def test_website_origin_may_use_every_api_method(client, method):
+    """The website and the API have different origins: the browser asks first and drops the request on a no."""
+    origin = settings.cors_origin_list[0]
+    resp = await client.options(
+        f"/api/trips/{uuid.uuid4()}/share",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": method,
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["access-control-allow-origin"] == origin
+    assert method in resp.headers["access-control-allow-methods"]
+
+
+async def test_unknown_origin_is_not_allowed(client):
+    resp = await client.options(
+        f"/api/trips/{uuid.uuid4()}/share",
+        headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "DELETE"},
+    )
+    assert resp.status_code == 400
+    assert "access-control-allow-origin" not in resp.headers
