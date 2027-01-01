@@ -5,6 +5,10 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "dev-secret-change-me-in-production-0000"
+# Values anyone can read in this repository (the second one is in .env.example)
+PUBLIC_JWT_SECRETS = ("", DEFAULT_JWT_SECRET, "change-me-to-a-long-random-string-please")
+MIN_JWT_SECRET_LEN = 32
+LOCAL_DB_HOSTS = ("db", "localhost", "127.0.0.1", "::1")
 
 # libpq query parameters asyncpg does not understand; SSL is passed via connect_args instead
 _LIBPQ_ONLY_PARAMS = {"sslmode", "channel_binding", "sslrootcert", "sslcert", "sslkey", "options"}
@@ -69,6 +73,8 @@ class Settings(BaseSettings):
     trips_per_user_per_day: int = 5
     trips_per_day_total: int = 40
     signups_per_ip_per_day: int = 5
+    # Several accounts behind one IP together: stops one person from using up the site-wide cap
+    trips_per_ip_per_day: int = 10
 
     # A planning run must finish inside the hosting time limit (Vercel Hobby: 300 s)
     planning_timeout_s: int = 240
@@ -90,6 +96,10 @@ class Settings(BaseSettings):
     @property
     def _db_url(self) -> str:
         return self.database_url_unpooled or self.database_url
+
+    @property
+    def database_is_local(self) -> bool:
+        return urlsplit(self._db_url).hostname in LOCAL_DB_HOSTS
 
     @property
     def async_database_url(self) -> str:
