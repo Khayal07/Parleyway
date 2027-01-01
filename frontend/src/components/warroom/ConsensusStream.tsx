@@ -8,6 +8,7 @@ import StreamLine, { type StreamLineMode } from "./StreamLine";
 interface Props {
   messages: AgentMsg[];
   phase: Phase;
+  onRetry?: () => void;
 }
 
 const PHASE_DOT: Record<Phase, string> = {
@@ -19,7 +20,7 @@ const PHASE_DOT: Record<Phase, string> = {
 
 // Canlı log axını. Eyni anda yalnız BİR mesaj typewriter olur (FIFO);
 // typedUpTo id-watermark-ı hansı mesajların artıq tam göründüyünü izləyir.
-export default function ConsensusStream({ messages, phase }: Props) {
+export default function ConsensusStream({ messages, phase, onRetry }: Props) {
   const t = useT();
   const reduced = useReducedMotion();
   const [typedUpTo, setTypedUpTo] = useState(0);
@@ -86,6 +87,11 @@ export default function ConsensusStream({ messages, phase }: Props) {
         <span className="flex items-center gap-1.5 font-mono text-[11px] text-muted">
           <span className={`h-2 w-2 rounded-full ${PHASE_DOT[phase]}`} />
           {status[phase]}
+          {onRetry && (
+            <button onClick={onRetry} className="ml-1.5 font-semibold text-primary-deep underline underline-offset-2">
+              {t.tryAgain}
+            </button>
+          )}
         </span>
       </header>
 

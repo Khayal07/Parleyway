@@ -23,6 +23,7 @@ interface Props {
   onItineraryChange: (it: Itinerary) => void;
   onError: (e: unknown) => void;
   onSuccess: () => void;
+  onRetry?: () => void; // the trip is waiting and can be started again
   readOnly?: boolean;
 }
 
@@ -38,6 +39,7 @@ export default function MissionControl({
   onItineraryChange,
   onError,
   onSuccess,
+  onRetry,
   readOnly = false,
 }: Props) {
   const t = useT();
@@ -142,7 +144,7 @@ export default function MissionControl({
           </div>
           <AgentNodeBar statuses={statuses} />
           <ConflictBadge conflicts={conflicts} />
-          <ConsensusStream messages={messages} phase={phase} />
+          <ConsensusStream messages={messages} phase={phase} onRetry={onRetry} />
         </section>
 
         {/* Sağ: tam-ekran radar xəritə + HUD */}

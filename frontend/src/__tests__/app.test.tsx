@@ -286,4 +286,47 @@ describe("answers that arrive late", () => {
     expect(onScreen()).toContain("Paris one");
     expect(onScreen()).not.toContain("Rome two");
   });
+
+  describe("when an edit fails after another trip was opened", () => {
+    const failLate = async (answer: ReturnType<typeof reply>) => {
+      const slow = later<ReturnType<typeof reply>>();
+      fakeApi((c) => {
+        if (c === "GET /api/trips") return reply([rome, paris]);
+        if (c === "GET /api/trips/rome") return reply(rome);
+        if (c === "GET /api/trips/paris") return reply(paris);
+        if (c.startsWith("PATCH")) return slow.promise;
+      });
+      render(<App />);
+      await openTrip("Rome");
+      fireEvent.click(screen.getByLabelText("Remove: Rome one"));
+      await openTrip("Paris");
+      await act(async () => slow.resolve(answer));
+    };
+
+    test("the error is not shown on that one", async () => {
+      await failLate(reply(undefined, 502));
+      expect(onScreen()).toContain("Paris one");
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    test("an expired session still counts", async () => {
+      await failLate(expired());
+      expect(await screen.findByText(EXPIRED)).toBeTruthy();
+    });
+  });
+
+  test.each([
+    ["an error is not shown on the next screen", () => reply(undefined, 502), false],
+    ["an expired session still counts", expired, true],
+  ])("of a closed trip list: %s", async (_name, answer, shown) => {
+    const slow = later<ReturnType<typeof reply>>();
+    let n = 0;
+    fakeApi(() => (++n === 2 ? slow.promise : reply([]))); // the second one is "My trips"
+    render(<App />);
+    click("My trips");
+    click("Back to planner");
+    await screen.findByText("Where are we going?");
+    await act(async () => slow.resolve(answer()));
+    expect(!!screen.queryByRole("alert")).toBe(shown);
+  });
 });

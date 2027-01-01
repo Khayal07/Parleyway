@@ -234,8 +234,14 @@ export default function App() {
             setError("");
             dispatch({ type: "itinerary", itinerary: it });
           }}
-          onError={handleApiError}
+          onError={(e) => {
+            // A late error of a trip that is no longer on screen; an ended session always counts
+            if (tripIdRef.current !== trip.id && !(e instanceof SessionExpiredError)) return;
+            handleApiError(e);
+          }}
           onSuccess={() => setError("")}
+          // While the error message is open it has this button itself
+          onRetry={phase === "waiting" && !error ? () => attachStream(trip.id) : undefined}
           readOnly={!!shareToken}
         />
       </Suspense>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listTrips } from "../api";
+import { listTrips, SessionExpiredError } from "../api";
 import { useT } from "../i18n";
 import { STATUS_CHIP, tripCost, tripDates } from "../lib/tripSummary";
 import type { Trip } from "../types";
@@ -17,12 +17,17 @@ export default function MyTrips({ onOpen, onNew, onError }: Props) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    let alive = true;
     listTrips()
       .then(setTrips)
       .catch((e) => {
         setFailed(true);
-        onError(e);
+        // Once the list is closed only an ended session still matters
+        if (alive || e instanceof SessionExpiredError) onError(e);
       });
+    return () => {
+      alive = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

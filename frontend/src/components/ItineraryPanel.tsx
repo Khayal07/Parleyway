@@ -22,6 +22,12 @@ import BaseBlocks from "./itinerary/BaseBlocks";
 import DayBlock from "./itinerary/DayBlock";
 import { parseStopId } from "./itinerary/StopRow";
 
+/** The names without this one. Older plans can have a place twice on a day: the other one stays. */
+function withoutOne(names: string[], name: string): string[] {
+  const at = names.indexOf(name);
+  return names.filter((_, i) => i !== at);
+}
+
 interface Props {
   itinerary: Itinerary;
   currency: string;
@@ -88,7 +94,7 @@ export default function ItineraryPanel({
       names.set(from.day, arrayMove(source, source.indexOf(from.name), source.indexOf(to.name)));
     } else {
       const at = to.name ? target.indexOf(to.name) : 0; // a day without stops has no stop to drop on
-      names.set(from.day, source.filter((n) => n !== from.name));
+      names.set(from.day, withoutOne(source, from.name));
       names.set(to.day, [...target.slice(0, at), from.name, ...target.slice(at)]);
     }
     void save(names);
@@ -96,7 +102,7 @@ export default function ItineraryPanel({
 
   const handleDelete = (day: number, name: string) => {
     const names = currentNames();
-    names.set(day, (names.get(day) ?? []).filter((n) => n !== name));
+    names.set(day, withoutOne(names.get(day) ?? [], name));
     void save(names);
   };
 

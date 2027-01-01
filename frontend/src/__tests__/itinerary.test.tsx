@@ -88,6 +88,26 @@ describe("moving a stop", () => {
     ]);
   });
 
+  test("to another day leaves the second stop of the same name where it is", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); // two rows with the same key
+    show({
+      days: [
+        { day: 1, date: "2027-02-01", items: [item("Trevi"), item("Colosseo"), item("Trevi")] },
+        { day: 2, date: "2027-02-02", items: [] },
+      ],
+      total_cost: 60,
+    });
+    handle(2).focus();
+    await press("Space");
+    await press("ArrowDown");
+    await press("Space");
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(savedDays()).toEqual([
+      { day: 1, items: ["Colosseo", "Trevi"] },
+      { day: 2, items: ["Trevi"] },
+    ]);
+  });
+
   test("a swipe scrolls the list, resting the finger picks the stop up", async () => {
     show(twoDays);
     const target = row("Trevi");

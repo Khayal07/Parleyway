@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import App from "../App";
 import type { TripDetail } from "../types";
-import { fakeApi, fakeStreams, FakeEventSource, media, message, reply, signedIn, trip } from "./helpers";
+import { fakeApi, fakeStreams, FakeEventSource, item, media, message, plan, reply, signedIn, trip } from "./helpers";
 
 // The trip screen, opened from its address
 const click = (name: string | RegExp) => fireEvent.click(screen.getByText(name));
@@ -107,6 +107,23 @@ test("a trip whose stream is refused is waiting, not active, and can be tried ag
   expect(screen.queryByText(/You've reached/)).toBeNull();
 });
 
+test("a waiting trip can still be tried again after its message is closed", async () => {
+  let quota = true;
+  await open(trip("rome", "Rome", { status: "pending", itinerary: null, messages: [] }), (c) => {
+    if (!c.endsWith("/stream-ticket")) return undefined;
+    return quota ? reply({ detail: "trip_quota_user" }, 429) : reply({ ticket: "k" });
+  });
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByLabelText("Close"));
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  quota = false;
+  click("Try again");
+  await waitFor(() => expect(FakeEventSource.opened).toHaveLength(1));
+  expect(onScreen()).toContain("CONSENSUS STREAMactive");
+  expect(screen.queryByText("Try again")).toBeNull();
+});
+
 describe("the error message", () => {
   const failing = (c: string) => (c.startsWith("POST /api/trips/rome/share") ? reply({ detail: "share_failed" }, 500) : undefined);
 
@@ -151,6 +168,24 @@ test("applying a cheaper plan says that it is applied", async () => {
   fireEvent.change(screen.getByLabelText("Drag to explore a tighter budget"), { target: { value: "30" } });
   click("Apply");
   expect(await screen.findByText("✓ Applied")).toBeTruthy();
+});
+
+test("the simulator opens with the whole plan when its price has cents", async () => {
+  const itinerary = plan(item("Museum", { est_cost: 300.1 }), item("Tower", { est_cost: 20.1 }));
+  await open(trip("rome", "Rome", { itinerary })); // 640.40 for 2, over the budget of 500
+  click(/BUDGET SIMULATOR/);
+  expect(onScreen()).toContain("No changes —");
+  const slider = screen.getByLabelText<HTMLInputElement>("Drag to explore a tighter budget");
+  expect([slider.value, slider.max]).toEqual(["641", "641"]);
+});
+
+test("the gauge shows whole numbers", async () => {
+  const itinerary = plan(item("Lunch", { category: "food", est_cost: 100.25 }), item("Museum", { est_cost: 149.75 }));
+  await open(trip("rome", "Rome", { itinerary }));
+  const gauge = screen.getByText("BUDGET ALLOCATION").closest(".hud-panel")!.textContent!;
+  expect(gauge).toContain("500/ 500 USD");
+  expect(gauge).not.toContain(".");
+  expect(gauge).not.toContain("OVER");
 });
 
 test("the comparison closes with Esc and gives the focus back", async () => {
