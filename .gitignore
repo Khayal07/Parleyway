@@ -1,4 +1,7 @@
 .env
+.env.*
+!.env.example
+.vercel/
 __pycache__/
 *.pyc
 .venv/
@@ -6,3 +9,4 @@ node_modules/
 dist/
 .claude/
 .playwright-mcp/
+*.tsbuildinfo
