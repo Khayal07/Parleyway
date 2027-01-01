@@ -22,16 +22,20 @@ def _extract_json(text: str) -> dict:
 
 
 async def ask_json(system: str, user: str, max_tokens: int, temperature: float = 0.7) -> tuple[dict, LLMResult]:
-    """JSON gözlənilən agent çağırışı; parse alınmasa 1 dəfə sərt təkrar sorğu."""
+    """Agent call that expects JSON; one stricter retry when the answer does not parse."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     result = await call_llm(messages, max_tokens=max_tokens, temperature=temperature, json_mode=True)
     try:
         return _extract_json(result.content), result
     except (AgentError, json.JSONDecodeError):
-        retry_messages = messages + [
-            {"role": "assistant", "content": result.content},
-            {"role": "user", "content": "Cavab düzgün JSON deyildi. YALNIZ düzgün JSON qaytar, başqa heç nə."},
-        ]
+        if result.truncated:
+            # The JSON was cut off, not wrong: ask again with more room instead of a complaint
+            retry_messages, max_tokens = messages, max_tokens * 2
+        else:
+            retry_messages = messages + [
+                {"role": "assistant", "content": result.content},
+                {"role": "user", "content": "That was not valid JSON. Return ONLY valid JSON, nothing else."},
+            ]
         retry = await call_llm(retry_messages, max_tokens=max_tokens, temperature=0.3, json_mode=True)
         try:
             return _extract_json(retry.content), retry

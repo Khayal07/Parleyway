@@ -1,0 +1,108 @@
+"""What is sent to each LLM provider, and when the fallback takes over. No real calls."""
+
+import httpx
+import pytest
+
+from app.config import settings
+from app.llm import client
+from app.llm.client import LLMError, call_llm
+
+MESSAGES = [{"role": "user", "content": "Reply with JSON"}]
+
+
+def ok(content='{"ok": true}', finish="stop"):
+    return httpx.Response(200, json={"choices": [{"message": {"content": content}, "finish_reason": finish}]})
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    """Records every request; `answers` maps a host to the response it gives."""
+    sent: list[tuple[str, dict]] = []
+    answers = {"api.openai.com": ok(), "openrouter.ai": ok('{"from": "fallback"}')}
+
+    async def post(self, url, *, headers, json):
+        host = httpx.URL(url).host
+        sent.append((host, json))
+        answer = answers[host]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    monkeypatch.setattr(settings, "openai_api_key", "test-openai")
+    monkeypatch.setattr(settings, "openrouter_api_key", "test-openrouter")
+    monkeypatch.setattr(settings, "primary_provider", "openai")
+    monkeypatch.setattr(settings, "openai_model", "gpt-6-luna")
+    monkeypatch.setattr(settings, "openai_reasoning_effort", "none")
+    return sent, answers
+
+
+def test_default_model_is_not_the_one_openai_shuts_down():
+    assert type(settings).model_fields["openai_model"].default == "gpt-6-luna"
+
+
+async def test_gpt6_request_uses_only_parameters_the_model_accepts(provider):
+    sent, _ = provider
+    result = await call_llm(MESSAGES, max_tokens=800, temperature=0.7, json_mode=True)
+    _, body = sent[0]
+    assert result.provider == "openai" and result.model == "gpt-6-luna"
+    assert body["max_completion_tokens"] == 800
+    assert body["reasoning_effort"] == "none"
+    assert body["response_format"] == {"type": "json_object"}
+    assert "max_tokens" not in body and "temperature" not in body
+
+
+async def test_reasoning_gets_its_own_token_room(provider, monkeypatch):
+    """Reasoning tokens count against the limit: without extra room the answer comes back empty."""
+    sent, _ = provider
+    monkeypatch.setattr(settings, "openai_reasoning_effort", "low")
+    await call_llm(MESSAGES, max_tokens=120, json_mode=False)
+    _, body = sent[0]
+    assert body["reasoning_effort"] == "low"
+    assert body["max_completion_tokens"] == 120 + client.REASONING_TOKEN_ROOM
+
+
+async def test_older_model_keeps_temperature_and_no_reasoning(provider, monkeypatch):
+    sent, _ = provider
+    monkeypatch.setattr(settings, "openai_model", "gpt-4o-mini")
+    await call_llm(MESSAGES, max_tokens=800, temperature=0.7)
+    _, body = sent[0]
+    assert body["temperature"] == 0.7 and body["max_completion_tokens"] == 800
+    assert "reasoning_effort" not in body
+
+
+@pytest.mark.parametrize("failure", [
+    httpx.Response(401, json={"error": {"code": "expired_secret_key"}}),
+    httpx.Response(429, text="slow down"),
+    httpx.ReadTimeout("too slow"),
+    ok(content=""),
+    ok(content=None),
+    httpx.Response(200, text="<html>not json</html>"),
+])
+async def test_fallback_takes_over(provider, failure):
+    sent, answers = provider
+    answers["api.openai.com"] = failure
+    result = await call_llm(MESSAGES, max_tokens=800, temperature=0.7)
+    assert [host for host, _ in sent] == ["api.openai.com", "openrouter.ai"]
+    assert result.provider == "openrouter" and result.content == '{"from": "fallback"}'
+    assert result.fallback_reason
+    _, body = sent[1]
+    assert body["model"] == settings.openrouter_model
+    # Free models may spend tokens on reasoning first: a limit of 120 came back empty in practice
+    assert body["max_tokens"] == 800 + client.REASONING_TOKEN_ROOM and body["temperature"] == 0.7
+    assert body["reasoning"] == {"effort": "none"}
+    assert "max_completion_tokens" not in body and "reasoning_effort" not in body
+
+
+async def test_both_providers_down_is_an_error(provider):
+    _, answers = provider
+    answers["api.openai.com"] = httpx.Response(500, text="down")
+    answers["openrouter.ai"] = httpx.Response(503, text="down")
+    with pytest.raises(LLMError):
+        await call_llm(MESSAGES)
+
+
+async def test_cut_off_answer_is_flagged(provider):
+    _, answers = provider
+    answers["api.openai.com"] = ok('{"days": [', finish="length")
+    assert (await call_llm(MESSAGES)).truncated is True

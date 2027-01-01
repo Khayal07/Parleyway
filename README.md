@@ -47,7 +47,7 @@ All of this is deterministic code: no extra LLM calls, and at most two extra Geo
 
 - **Backend:** FastAPI (Python 3.12), SQLAlchemy async, SSE streaming
 - **DB:** PostgreSQL 16
-- **LLM:** OpenAI `gpt-4o-mini` (primary) + OpenRouter free models (automatic fallback)
+- **LLM:** OpenAI `gpt-6-luna` (primary) + OpenRouter free models (automatic fallback)
 - **Frontend:** React 19 + Vite + Tailwind CSS 4, Leaflet (OpenStreetMap tiles), EN/AZ language switch
 - **Geocoding:** Nominatim (OpenStreetMap) — free, no API key
 - **Hosting:** Vercel (frontend + FastAPI as a Vercel Function) and Neon Postgres
@@ -127,7 +127,8 @@ Vercel functions share no memory and may stop once a response is sent, so the ru
 | `OPENAI_API_KEY` | Primary provider key |
 | `OPENROUTER_API_KEY` | Fallback provider key |
 | `PRIMARY_PROVIDER` | `openai` (default) or `openrouter` |
-| `OPENAI_MODEL` | Default: `gpt-4o-mini` |
+| `OPENAI_MODEL` | Default: `gpt-6-luna`. OpenAI shuts `gpt-4o-mini` down on 14 January 2027, so replace it if it is still set. |
+| `OPENAI_REASONING_EFFORT` | `none` (default, fastest), `low`, `medium` or `high`. Ignored by older models such as `gpt-4o-mini`. |
 | `OPENROUTER_MODEL` | Default: `openrouter/free` |
 | `GEOAPIFY_API_KEY` | Optional. Real POI candidates, the airport and hotels from [Geoapify Places](https://www.geoapify.com/) (free tier: 3,000 credits/day). If empty, the system falls back to LLM knowledge + Nominatim geocoding, an unnamed hotel spot at the stops' centroid and no airport transfers. |
 | `JWT_SECRET` | Secret for signing auth tokens. **Override the default with a long random string.** |

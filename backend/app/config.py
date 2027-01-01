@@ -53,7 +53,9 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     geoapify_api_key: str = ""
     primary_provider: str = "openai"
-    openai_model: str = "gpt-4o-mini"
+    openai_model: str = "gpt-6-luna"
+    # none | low | medium | high: how long the model may think before it answers
+    openai_reasoning_effort: str = "none"
     openrouter_model: str = "openrouter/free"
 
     jwt_secret: str = DEFAULT_JWT_SECRET

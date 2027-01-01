@@ -24,6 +24,13 @@ PROVIDERS = {
     },
 }
 
+# Reasoning tokens count against the output limit. A limit sized for the visible answer alone
+# would be used up by the reasoning, and the answer would come back empty.
+REASONING_TOKEN_ROOM = 2000
+
+# Models that take `temperature` and know nothing about `reasoning_effort`
+_CLASSIC_MODELS = ("gpt-4o", "gpt-4.1")
+
 
 class LLMError(Exception):
     pass
@@ -35,6 +42,24 @@ class LLMResult:
     provider: str
     model: str
     fallback_reason: str | None = None
+    truncated: bool = False  # cut off at the token limit
+
+
+def _limits(provider: str, model: str, max_tokens: int, temperature: float) -> dict:
+    """Token limit, temperature and reasoning fields, named the way each provider expects them."""
+    if provider == "openrouter":
+        # Free models differ: some reason even when told not to, so the limit leaves room for it
+        return {
+            "max_tokens": max_tokens + REASONING_TOKEN_ROOM,
+            "temperature": temperature,
+            "reasoning": {"effort": "none"},
+        }
+    if model.startswith(_CLASSIC_MODELS):
+        return {"max_completion_tokens": max_tokens, "temperature": temperature}
+    # GPT-6: `max_tokens` is deprecated and `temperature` must stay at its default
+    effort = settings.openai_reasoning_effort
+    room = 0 if effort == "none" else REASONING_TOKEN_ROOM
+    return {"max_completion_tokens": max_tokens + room, "reasoning_effort": effort}
 
 
 async def _call_provider(
@@ -45,12 +70,8 @@ async def _call_provider(
     if not api_key or api_key.startswith("sk-..."):
         raise LLMError(f"{provider}: API açarı təyin edilməyib")
 
-    payload: dict = {
-        "model": cfg["model"](),
-        "messages": messages,
-        "max_tokens": max_tokens,
-        "temperature": temperature,
-    }
+    model = cfg["model"]()
+    payload: dict = {"model": model, "messages": messages, **_limits(provider, model, max_tokens, temperature)}
     if json_mode and cfg["supports_json_mode"]:
         payload["response_format"] = {"type": "json_object"}
 
@@ -63,14 +84,16 @@ async def _call_provider(
     if resp.status_code != 200:
         raise LLMError(f"{provider}: HTTP {resp.status_code} — {resp.text[:200]}")
 
-    data = resp.json()
     try:
-        content = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError) as e:
+        choice = resp.json()["choices"][0]
+        content = choice["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError) as e:
         raise LLMError(f"{provider}: gözlənilməz cavab formatı — {e}")
     if not content:
         raise LLMError(f"{provider}: boş cavab")
-    return LLMResult(content=content, provider=provider, model=payload["model"])
+    return LLMResult(
+        content=content, provider=provider, model=model, truncated=choice.get("finish_reason") == "length"
+    )
 
 
 async def call_llm(

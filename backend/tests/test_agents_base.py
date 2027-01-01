@@ -45,3 +45,18 @@ async def test_ask_json_fails_after_retry(monkeypatch):
     monkeypatch.setattr(base, "call_llm", fake_call_llm)
     with pytest.raises(AgentError):
         await base.ask_json("sys", "user", max_tokens=100)
+
+
+async def test_ask_json_gives_a_cut_off_answer_more_room(monkeypatch):
+    calls = []
+
+    async def fake_call_llm(messages, max_tokens, temperature, json_mode):
+        calls.append((len(messages), max_tokens))
+        if len(calls) == 1:
+            return LLMResult(content='{"days": [', provider="test", model="test", truncated=True)
+        return LLMResult(content='{"days": []}', provider="test", model="test")
+
+    monkeypatch.setattr(base, "call_llm", fake_call_llm)
+    data, _ = await base.ask_json("sys", "user", max_tokens=100)
+    assert data == {"days": []}
+    assert calls == [(2, 100), (2, 200)]
