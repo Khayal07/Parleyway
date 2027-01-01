@@ -8,18 +8,22 @@ import TripSketch from "./TripSketch";
 interface Props {
   onOpen: (tripId: string) => void;
   onNew: () => void;
-  onError: (detail: string) => void;
+  onError: (e: unknown) => void;
 }
 
 export default function MyTrips({ onOpen, onNew, onError }: Props) {
   const t = useT();
   const { lang } = useLang();
   const [trips, setTrips] = useState<Trip[] | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     listTrips()
       .then(setTrips)
-      .catch((e) => onError(e instanceof Error ? e.message : t.requestFailed));
+      .catch((e) => {
+        setFailed(true);
+        onError(e);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -42,7 +46,7 @@ export default function MyTrips({ onOpen, onNew, onError }: Props) {
         </button>
       </div>
 
-      {trips === null ? (
+      {failed ? null : trips === null ? (
         <div className="py-10 text-center text-sm text-muted">...</div>
       ) : trips.length === 0 ? (
         <div className="rounded-xl border border-dashed border-line py-10 text-center text-sm text-muted">{t.noTrips}</div>

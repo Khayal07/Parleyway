@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { login, register, setAuth } from "../api";
+import { errorCode, login, register, setAuth } from "../api";
 import { useT } from "../i18n";
 
 interface Props {
@@ -25,7 +25,7 @@ export default function AuthForm({ onAuthed, initialMode = "login", embedded = f
       setAuth(resp.token, resp.email);
       onAuthed(resp.email);
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : "request_failed");
+      setError(errorCode(err));
     } finally {
       setBusy(false);
     }
@@ -56,7 +56,7 @@ export default function AuthForm({ onAuthed, initialMode = "login", embedded = f
           </div>
         </div>
 
-        {error && <p className="mt-4 text-sm text-alert">{t.apiErrors[error] ?? error}</p>}
+        {error && <p className="mt-4 text-sm text-alert">{t.apiErrors[error] ?? t.apiErrors.request_failed}</p>}
 
         <button
           type="submit" disabled={busy}

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { AgentMsg, Itinerary } from "../types";
+import type { AgentMsg, Itinerary, Stay } from "../types";
 
 export interface LivePoint {
   name: string;
@@ -12,7 +12,7 @@ export interface LivePoint {
 
 export interface LiveProposal {
   points: LivePoint[];
-  hotelNightly: number | null;
+  lodging: number; // all hotel stays; 0 until the hotels are picked
 }
 
 interface PayloadItem {
@@ -23,6 +23,12 @@ interface PayloadItem {
   lon?: unknown;
   llm_lat?: unknown;
   llm_lon?: unknown;
+}
+
+// The hotels come once, in a system note, as the same stays the final plan has
+function staysTotal(messages: AgentMsg[]): number {
+  const stays = messages.find((m) => Array.isArray(m.payload?.stays))?.payload?.stays as Pick<Stay, "total">[] | undefined;
+  return (stays ?? []).reduce((sum, s) => sum + s.total, 0);
 }
 
 interface PayloadDay {
@@ -60,8 +66,7 @@ export function useLivePoints(messages: AgentMsg[], itinerary: Itinerary | null)
           }
         }
       }
-      const nightly = m.payload.hotel_nightly_est;
-      return { points, hotelNightly: typeof nightly === "number" ? nightly : null };
+      return { points, lodging: staysTotal(messages) };
     }
     return null;
   }, [messages, itinerary]);

@@ -53,15 +53,7 @@ export function budgetFromItinerary(itinerary: Itinerary, trip: Trip): BudgetAll
   );
 }
 
-// Danışıq gedərkən son təklifdən canlı təxmin (otel: gecə × otaq × qiymət)
+// Live estimate from the last proposal while the agents negotiate
 export function budgetFromLive(live: LiveProposal, trip: Trip): BudgetAllocation {
-  const nights = Math.max(
-    1,
-    Math.round(
-      (new Date(trip.end_date).getTime() - new Date(trip.start_date).getTime()) / 86400000,
-    ),
-  );
-  const rooms = Math.ceil(trip.travelers / 2);
-  const lodging = live.hotelNightly != null ? Math.round(live.hotelNightly * nights * rooms) : 0;
-  return allocate(live.points, trip.travelers, lodging, trip.budget);
+  return allocate(live.points, trip.travelers, live.lodging, trip.budget);
 }

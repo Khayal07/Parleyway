@@ -26,7 +26,7 @@ interface Props {
   tripId?: string | null;
   editable?: boolean;
   onChange?: (it: Itinerary) => void;
-  onError?: (message: string) => void;
+  onError?: (e: unknown) => void;
   onFocusItem?: (day: number, item: ItineraryItem) => void;
 }
 
@@ -92,9 +92,14 @@ function SortableItem({
           aria-label={`${t.deleteItem}: ${item.name}`}
           title={t.deleteItem}
           disabled={saving}
+          // The row around it drags on Enter / Space and shows the place on the map on click
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={onDelete}
-          className="rounded px-1 font-mono text-xs text-muted opacity-0 transition-opacity hover:text-alert group-hover:opacity-100"
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded font-mono text-xs text-muted opacity-0 transition-opacity hover:text-alert focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
         >
           ✕
         </button>
@@ -204,8 +209,8 @@ export default function ItineraryPanel({
         itinerary.days.map((d) => ({ day: d.day, items: names.get(d.day) ?? d.items.map((i) => i.name) })),
       );
       onChange(updated);
-    } catch {
-      onError?.(t.updateFailed);
+    } catch (e) {
+      onError?.(e);
     } finally {
       setSaving(false);
     }

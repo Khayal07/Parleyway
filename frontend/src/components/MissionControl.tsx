@@ -20,7 +20,7 @@ interface Props {
   selectedDay: number;
   onSelectDay: (day: number) => void;
   onItineraryChange: (it: Itinerary) => void;
-  onError: (detail: string) => void;
+  onError: (e: unknown) => void;
   readOnly?: boolean;
 }
 
@@ -53,7 +53,7 @@ export default function MissionControl({
       setUnshared(true);
       setTimeout(() => setUnshared(false), 2500);
     } catch (e) {
-      onError(e instanceof Error ? e.message : t.requestFailed);
+      onError(e);
     }
   };
 
@@ -70,7 +70,7 @@ export default function MissionControl({
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch (e) {
-      onError(e instanceof Error ? e.message : t.requestFailed);
+      onError(e);
     }
   };
   const [mobileTab, setMobileTab] = useState<"war" | "map">("war");

@@ -1,6 +1,15 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { clearAuth, createTrip, getEmail, getSharedTrip, getTrip, openTripStream, SessionExpiredError } from "./api";
+import {
+  clearAuth,
+  createTrip,
+  errorCode,
+  getEmail,
+  getSharedTrip,
+  getTrip,
+  openTripStream,
+  SessionExpiredError,
+} from "./api";
 import AuthForm from "./components/AuthForm";
 import Landing from "./components/Landing";
 import MissionControl from "./components/MissionControl";
@@ -8,6 +17,7 @@ import MyTrips from "./components/MyTrips";
 import PrintableItinerary from "./components/PrintableItinerary";
 import PlannerHome from "./components/PlannerHome";
 import { LangContext, getInitialLang, translations, type Lang } from "./i18n";
+import { planCenter } from "./lib/lodging";
 import { derivePhase, initialStreamState, streamReducer } from "./streamState";
 import type { Trip, TripInput } from "./types";
 
@@ -17,10 +27,16 @@ export default function App() {
   const [view, setView] = useState<"planner" | "myTrips">("planner");
   const [trip, setTrip] = useState<Trip | null>(null);
   const [stream, dispatch] = useReducer(streamReducer, initialStreamState);
-  const [error, setError] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState(""); // an apiErrors code
   const [selectedDay, setSelectedDay] = useState(0);
   const [authMode, setAuthMode] = useState<"login" | "register" | null>(null);
   const closeRef = useRef<(() => void) | null>(null);
+  // For answers that arrive late: openRef counts what the user asked to open (an older answer is
+  // dropped), tripIdRef is the trip on screen right now
+  const openRef = useRef(0);
+  const tripIdRef = useRef<string | null>(null);
+  tripIdRef.current = trip?.id ?? null;
   // Oxu-yalnız paylaşma rejimi: /?share=TOKEN — auth tələb olunmur
   const [shareToken] = useState(() => new URLSearchParams(window.location.search).get("share"));
 
@@ -28,8 +44,10 @@ export default function App() {
 
   useEffect(() => {
     if (!shareToken) return;
+    let alive = true;
     getSharedTrip(shareToken)
       .then((detail) => {
+        if (!alive) return;
         setTrip(detail);
         dispatch({
           type: "replay",
@@ -38,8 +56,11 @@ export default function App() {
           itinerary: detail.itinerary,
         });
       })
-      .catch(() => setError(translations[lang].shareInvalid));
-  }, [shareToken, lang]);
+      .catch((e) => alive && setError(errorCode(e)));
+    return () => {
+      alive = false;
+    };
+  }, [shareToken]);
 
   useEffect(() => {
     localStorage.setItem("parleyway-lang", lang);
@@ -53,16 +74,17 @@ export default function App() {
   // Şəhərin mərkəzi ilk system mesajının payload-ından gəlir
   const cityCenter = useMemo<[number, number] | null>(() => {
     const m = messages.find((x) => x.agent === "system" && x.payload && "lat" in x.payload);
-    return m ? [m.payload!.lat as number, m.payload!.lon as number] : null;
-  }, [messages]);
+    if (m) return [m.payload!.lat as number, m.payload!.lon as number];
+    // The city itself was not found, but the plan may still have places to show
+    return itinerary && planCenter(itinerary);
+  }, [messages, itinerary]);
 
   const handleApiError = (e: unknown) => {
     if (e instanceof SessionExpiredError) {
+      reset(); // the next person to sign in must not see this trip
       setUserEmail(null);
-      setError(t.sessionExpired);
-    } else {
-      setError(e instanceof Error ? e.message : t.requestFailed);
     }
+    setError(errorCode(e));
   };
 
   const attachStream = (tripId: string) => {
@@ -72,30 +94,37 @@ export default function App() {
       onStatus: (s) => dispatch({ type: "status", status: s }),
       onItinerary: (it) => dispatch({ type: "itinerary", itinerary: it }),
       onDone: () => {},
-      onError: (detail) => setError(detail),
+      onError: setError,
       onAuthLost: () => handleApiError(new SessionExpiredError()),
     });
   };
 
   const start = async (input: Omit<TripInput, "language">) => {
+    const request = ++openRef.current;
     setError("");
+    setStarting(true);
     dispatch({ type: "reset" });
     setSelectedDay(0);
     try {
       const t2 = await createTrip({ ...input, language: lang });
+      if (request !== openRef.current) return;
       setTrip(t2);
       dispatch({ type: "status", status: "planning" });
       attachStream(t2.id);
     } catch (e) {
-      handleApiError(e);
+      if (request === openRef.current) handleApiError(e);
+    } finally {
+      setStarting(false);
     }
   };
 
   // "Səyahətlərim"dən köhnə trip-i açır; hələ bitməyibsə canlı stream-ə qoşulur
   const openPastTrip = async (tripId: string) => {
+    const request = ++openRef.current;
     setError("");
     try {
       const detail = await getTrip(tripId);
+      if (request !== openRef.current) return;
       setTrip(detail);
       dispatch({
         type: "replay",
@@ -109,11 +138,12 @@ export default function App() {
         attachStream(tripId);
       }
     } catch (e) {
-      handleApiError(e);
+      if (request === openRef.current) handleApiError(e);
     }
   };
 
   const reset = () => {
+    openRef.current++;
     closeRef.current?.();
     setTrip(null);
     dispatch({ type: "reset" });
@@ -161,6 +191,24 @@ export default function App() {
         </button>
       ))}
     </div>
+  );
+
+  const mission = trip && (
+    <MissionControl
+      trip={trip}
+      phase={phase}
+      status={status}
+      messages={messages}
+      itinerary={itinerary}
+      cityCenter={cityCenter}
+      selectedDay={selectedDay}
+      onSelectDay={setSelectedDay}
+      onItineraryChange={(it) => {
+        if (tripIdRef.current === trip.id) dispatch({ type: "itinerary", itinerary: it });
+      }}
+      onError={handleApiError}
+      readOnly={!!shareToken}
+    />
   );
 
   return (
@@ -231,13 +279,8 @@ export default function App() {
               <>
                 <button
                   onClick={() => {
-                    setError("");
-                    if (view === "myTrips") {
-                      setView("planner");
-                    } else {
-                      reset();
-                      setView("myTrips");
-                    }
+                    reset();
+                    setView(view === "myTrips" ? "planner" : "myTrips");
                   }}
                   className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-all hover:border-muted hover:bg-surface active:translate-y-px"
                 >
@@ -251,8 +294,8 @@ export default function App() {
                     {t.newTrip}
                   </button>
                 )}
-                <div className="hidden items-baseline gap-2 sm:flex">
-                  <span className="font-mono text-xs text-muted">{userEmail}</span>
+                <div className="flex items-baseline gap-2">
+                  <span className="hidden font-mono text-xs text-muted sm:inline">{userEmail}</span>
                   <button
                     onClick={logout}
                     className="text-sm text-muted underline-offset-2 transition-colors hover:text-ink hover:underline"
@@ -267,27 +310,24 @@ export default function App() {
 
         {error && (
           <div className="mb-4 rounded-lg border border-alert/40 bg-alert/5 px-4 py-3 text-sm text-alert">
-            {t.apiErrors[error] ?? error}
+            {t.apiErrors[error] ?? t.apiErrors.request_failed}
+            {trip && phase === "streaming" && error === "connection_lost" && (
+              <button
+                onClick={() => {
+                  setError("");
+                  attachStream(trip.id);
+                }}
+                className="ml-3 font-semibold underline underline-offset-2"
+              >
+                {t.tryAgain}
+              </button>
+            )}
           </div>
         )}
 
         {shareToken ? (
           trip ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <MissionControl
-                trip={trip}
-                phase={phase}
-                status={status}
-                messages={messages}
-                itinerary={itinerary}
-                cityCenter={cityCenter}
-                selectedDay={selectedDay}
-                onSelectDay={setSelectedDay}
-                onItineraryChange={(it) => dispatch({ type: "itinerary", itinerary: it })}
-                onError={setError}
-                readOnly
-              />
-            </div>
+            <div className="flex min-h-0 flex-1 flex-col">{mission}</div>
           ) : !error ? (
             <p className="py-10 text-center font-mono text-sm text-muted">{t.loadingTrip}</p>
           ) : null
@@ -297,7 +337,14 @@ export default function App() {
           </div>
         ) : view === "myTrips" ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <MyTrips onOpen={openPastTrip} onNew={() => setView("planner")} onError={handleApiError} />
+            <MyTrips
+              onOpen={openPastTrip}
+              onNew={() => {
+                reset();
+                setView("planner");
+              }}
+              onError={handleApiError}
+            />
           </div>
         ) : (
           <AnimatePresence mode="wait">
@@ -310,7 +357,7 @@ export default function App() {
                 transition={{ duration: 0.3 }}
                 className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-2 sm:pt-4"
               >
-                <PlannerHome onSubmit={start} onOpenTrip={openPastTrip} />
+                <PlannerHome onSubmit={start} busy={starting} onOpenTrip={openPastTrip} onError={handleApiError} />
               </motion.div>
             ) : (
               <motion.div
@@ -320,18 +367,7 @@ export default function App() {
                 transition={{ duration: 0.35 }}
                 className="flex min-h-0 flex-1 flex-col"
               >
-                <MissionControl
-                  trip={trip}
-                  phase={phase}
-                  status={status}
-                  messages={messages}
-                  itinerary={itinerary}
-                  cityCenter={cityCenter}
-                  selectedDay={selectedDay}
-                  onSelectDay={setSelectedDay}
-                  onItineraryChange={(it) => dispatch({ type: "itinerary", itinerary: it })}
-                  onError={setError}
-                />
+                {mission}
               </motion.div>
             )}
           </AnimatePresence>

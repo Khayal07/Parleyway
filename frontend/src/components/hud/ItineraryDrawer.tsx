@@ -13,7 +13,7 @@ interface Props {
   tripId: string;
   editable: boolean;
   onChange: (it: Itinerary) => void;
-  onError: (detail: string) => void;
+  onError: (e: unknown) => void;
   onFocusItem?: (day: number, item: ItineraryItem) => void;
 }
 

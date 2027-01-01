@@ -1,5 +1,5 @@
 import type { Translation } from "../i18n";
-import type { DayEvent, Lodging, LodgingV2, PlaceType, Stay } from "../types";
+import type { DayEvent, Itinerary, Lodging, LodgingV2, PlaceType, Stay } from "../types";
 
 // Plans made before hotel bases keep the old single-estimate shape
 export function isV2(lodging: Lodging | null | undefined): lodging is LodgingV2 {
@@ -26,6 +26,17 @@ function stayPoint(s: Stay | undefined): LatLon | null {
 
 export function hotelPoint(lodging: Lodging | null | undefined, day: number): LatLon | null {
   return stayPoint(stayForDay(lodging, day) ?? undefined);
+}
+
+/** Where to open the map of a plan whose city was not found: the first place with coordinates. */
+export function planCenter({ days, lodging }: Itinerary): LatLon | null {
+  for (const d of days) {
+    const hotel = hotelPoint(lodging, d.day);
+    if (hotel) return hotel;
+    const stop = d.items.find((i) => i.lat != null && i.lon != null);
+    if (stop) return [stop.lat!, stop.lon!];
+  }
+  return null;
 }
 
 // Straight lines for the airport and hotel-change transfers, tagged with their day

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listTrips } from "../api";
+import { listTrips, SessionExpiredError } from "../api";
 import { useLang, useT } from "../i18n";
 import { STATUS_CHIP, tripCost, tripDates } from "../lib/tripSummary";
 import type { Trip, TripInput } from "../types";
@@ -7,7 +7,9 @@ import TripForm from "./TripForm";
 
 interface Props {
   onSubmit: (input: Omit<TripInput, "language">) => void;
+  busy: boolean;
   onOpenTrip: (tripId: string) => void;
+  onError: (e: unknown) => void;
 }
 
 const CREW = [
@@ -22,7 +24,7 @@ const MAX_DAYS = 7;
 const TRIPS_PER_DAY = 5;
 
 // Signed-in start screen: the trip form, with the crew and the last trip beside it on wide screens
-export default function PlannerHome({ onSubmit, onOpenTrip }: Props) {
+export default function PlannerHome({ onSubmit, busy, onOpenTrip, onError }: Props) {
   const t = useT();
   const { lang } = useLang();
   const [last, setLast] = useState<Trip | null>(null);
@@ -31,16 +33,20 @@ export default function PlannerHome({ onSubmit, onOpenTrip }: Props) {
     let alive = true;
     listTrips()
       .then((trips) => alive && setLast(trips[0] ?? null))
-      .catch(() => {}); // the side panel is optional: no error banner for it
+      .catch((e) => {
+        // The side panel is optional, so only an ended session matters, before the form is filled in
+        if (alive && e instanceof SessionExpiredError) onError(e);
+      });
     return () => {
       alive = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-wrap items-start gap-8 lg:gap-10">
       <div className="mx-auto w-full max-w-xl min-w-0 lg:mx-0 lg:max-w-none lg:flex-[999_1_560px]">
-        <TripForm onSubmit={onSubmit} busy={false} />
+        <TripForm onSubmit={onSubmit} busy={busy} />
       </div>
 
       <aside className="hidden min-w-0 flex-[1_1_300px] flex-col gap-6 lg:flex">

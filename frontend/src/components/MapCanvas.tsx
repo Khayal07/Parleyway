@@ -14,6 +14,7 @@ import BudgetSlider from "./hud/BudgetSlider";
 import DayFilterHud from "./hud/DayFilterHud";
 import ItineraryDrawer from "./hud/ItineraryDrawer";
 import TimelineScrubber, { type ScrubStop } from "./hud/TimelineScrubber";
+import ItineraryPanel from "./ItineraryPanel";
 import MapView from "./MapView";
 
 interface Props {
@@ -25,7 +26,7 @@ interface Props {
   selectedDay: number;
   onSelectDay: (day: number) => void;
   onItineraryChange: (it: Itinerary) => void;
-  onError: (detail: string) => void;
+  onError: (e: unknown) => void;
   visible?: boolean; // mobil tab görünəndə Leaflet ölçünü yeniləməlidir
   readOnly?: boolean; // paylaşma görünüşü — drag&drop redaktəsi bağlıdır
 }
@@ -127,7 +128,7 @@ export default function MapCanvas({
       setSimActive(false);
       setCompareOpen(false);
     } catch (e) {
-      onError(e instanceof Error ? e.message : t.updateFailed);
+      onError(e);
     } finally {
       setApplying(false);
     }
@@ -171,7 +172,26 @@ export default function MapCanvas({
     return null;
   }, [shown, live, trip]);
 
+  const panel = shown && {
+    itinerary: shown,
+    currency: trip.currency,
+    selectedDay,
+    onSelectDay,
+    tripId: trip.id,
+    editable: phase === "done" && !readOnly && !simActive,
+    onChange: onItineraryChange,
+    onError,
+  };
+
   if (!cityCenter) {
+    // A plan without a single coordinate has no map, but it is still a plan
+    if (panel) {
+      return (
+        <div className="h-full overflow-y-auto">
+          <ItineraryPanel {...panel} />
+        </div>
+      );
+    }
     return (
       <div className="flex h-full items-center justify-center bg-surface font-mono text-sm text-muted">
         <span className="typing-dot mr-2 h-2 w-2 rounded-full bg-primary" />
@@ -259,20 +279,8 @@ export default function MapCanvas({
           </div>
         )}
 
-        {shown && (
-          <ItineraryDrawer
-            open={drawerOpen}
-            onToggle={setDrawerOpen}
-            itinerary={shown}
-            currency={trip.currency}
-            selectedDay={selectedDay}
-            onSelectDay={onSelectDay}
-            tripId={trip.id}
-            editable={phase === "done" && !readOnly && !simActive}
-            onChange={onItineraryChange}
-            onError={onError}
-            onFocusItem={focusItem}
-          />
+        {panel && (
+          <ItineraryDrawer open={drawerOpen} onToggle={setDrawerOpen} {...panel} onFocusItem={focusItem} />
         )}
 
         {itinerary && preview && (

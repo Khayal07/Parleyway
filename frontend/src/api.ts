@@ -27,7 +27,16 @@ export function clearAuth() {
   localStorage.removeItem(EMAIL_KEY);
 }
 
-export class SessionExpiredError extends Error {}
+export class SessionExpiredError extends Error {
+  constructor() {
+    super("token_invalid");
+  }
+}
+
+/** The code the UI translates (i18n apiErrors) for anything a request can throw. */
+export function errorCode(e: unknown): string {
+  return e instanceof Error && e.message ? e.message : "request_failed";
+}
 
 function authHeaders(): Record<string, string> {
   const token = getToken();
@@ -38,6 +47,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(`${API_BASE}${url}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...authHeaders(), ...init?.headers },
+  }).catch(() => {
+    // Offline, or a server error page without CORS headers: the browser tells no more than that
+    throw new Error("connection_lost");
   });
   if (resp.ok && resp.status === 204) return undefined as T;
   if (!resp.ok) {
@@ -51,7 +63,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     }
     throw new Error(code);
   }
-  return resp.json();
+  return resp.json().catch(() => {
+    throw new Error("request_failed");
+  });
 }
 
 export function register(email: string, password: string): Promise<AuthResponse> {
@@ -111,33 +125,51 @@ export interface StreamHandlers {
   onAuthLost?: () => void;
 }
 
+const RETRY_DELAYS_MS = [1000, 3000, 8000, 15000];
+
 export function openTripStream(tripId: string, handlers: StreamHandlers): () => void {
+  let es: EventSource | null = null;
+  let closed = false;
+  let retries = 0;
+  let timer: number | undefined;
+
+  // Every stream starts from the first message, so a new one also brings whatever was missed
+  const retry = () => {
+    if (retries < RETRY_DELAYS_MS.length) timer = window.setTimeout(connect, RETRY_DELAYS_MS[retries++]);
+    else handlers.onError("connection_lost");
+  };
+
   // EventSource cannot send headers. Instead of putting the session token in the URL (where it
   // would land in server logs and browser history) it asks for a short-lived ticket that only
   // opens this one trip's stream.
-  let es: EventSource | null = null;
-  let closed = false;
-  request<{ ticket: string }>(`/api/trips/${encodeURIComponent(tripId)}/stream-ticket`, { method: "POST" })
-    .then(({ ticket }) => {
-      if (closed) return;
-      es = new EventSource(
-        `${API_BASE}/api/trips/${encodeURIComponent(tripId)}/stream?ticket=${encodeURIComponent(ticket)}`,
-      );
-      attachStream(es, handlers);
-    })
-    .catch((err) => {
-      if (closed) return;
-      if (err instanceof SessionExpiredError) handlers.onAuthLost?.();
-      else handlers.onError(err instanceof Error && err.message ? err.message : "request_failed");
-    });
+  const connect = () => {
+    request<{ ticket: string }>(`/api/trips/${encodeURIComponent(tripId)}/stream-ticket`, { method: "POST" })
+      .then(({ ticket }) => {
+        if (closed) return;
+        es = new EventSource(
+          `${API_BASE}/api/trips/${encodeURIComponent(tripId)}/stream?ticket=${encodeURIComponent(ticket)}`,
+        );
+        es.addEventListener("open", () => (retries = 0));
+        attachStream(es, handlers, retry);
+      })
+      .catch((err) => {
+        if (closed) return;
+        const code = errorCode(err);
+        if (err instanceof SessionExpiredError) handlers.onAuthLost?.();
+        else if (code === "connection_lost" || code === "request_failed") retry();
+        else handlers.onError(code);
+      });
+  };
+
+  connect();
   return () => {
     closed = true;
+    window.clearTimeout(timer);
     es?.close();
   };
 }
 
-function attachStream(es: EventSource, handlers: StreamHandlers) {
-
+function attachStream(es: EventSource, handlers: StreamHandlers, onRefused: () => void) {
   es.addEventListener("agent_message", (e) => handlers.onMessage(JSON.parse(e.data)));
   es.addEventListener("status", (e) => handlers.onStatus(JSON.parse(e.data).status));
   es.addEventListener("itinerary", (e) => handlers.onItinerary(JSON.parse(e.data)));
@@ -147,15 +179,14 @@ function attachStream(es: EventSource, handlers: StreamHandlers) {
   });
   es.addEventListener("error", (e) => {
     if (e instanceof MessageEvent && e.data) {
-      // Server tərəfli "error" hadisəsi (planlaşdırma uğursuz)
+      // The server's own "error" event: planning failed
+      handlers.onStatus("failed");
       handlers.onError(JSON.parse(e.data).detail ?? "request_failed");
       es.close();
       return;
     }
-    // Datasız error = bağlantı düşdü (şəbəkə/401). EventSource CONNECTING-də avto-reconnect edir;
-    // yalnız qapanmış vəziyyətdə istifadəçiyə bildiririk ki, ekran səssizcə donmasın.
-    if (es.readyState === EventSource.CLOSED) {
-      handlers.onError("connection_lost");
-    }
+    // No data: the connection dropped. EventSource reconnects by itself unless the server refused
+    // it (expired ticket, 502); then it is closed for good and a new ticket is needed.
+    if (es.readyState === EventSource.CLOSED) onRefused();
   });
 }
