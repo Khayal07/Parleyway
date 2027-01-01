@@ -1,7 +1,7 @@
 import type { Itinerary, ItineraryItem, Trip } from "../types";
 import { budgetFromItinerary } from "./budget";
 
-export interface OptimizeResult {
+interface OptimizeResult {
   itinerary: Itinerary;
   removed: string[]; // çıxarılan yerlərin adları (baha → ucuz sırası)
   changed: boolean;
@@ -16,9 +16,27 @@ function totalCost(days: Itinerary["days"], travelers: number, lodging: number):
   return Math.round(activities * travelers + lodging);
 }
 
+// "Çemberlitaş Sütunu" → " cemberlitas sutunu " (the spaces keep a match to whole words)
+function plainName(name: string): string {
+  const letters = name.toLowerCase().replaceAll("ı", "i").normalize("NFKD").replace(/\p{M}/gu, "");
+  return ` ${letters.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+}
+
+/** A place the user asked for. Plans made before stops carried that mark are matched by name,
+ * the same way the backend does it. */
+function isMustVisit(item: ItineraryItem, trip: Trip): boolean {
+  if (item.must_visit) return true;
+  const name = plainName(item.name);
+  return (trip.must_visit ?? []).some((wanted) => {
+    const other = plainName(wanted);
+    return !!other.trim() && (name.includes(other) || other.includes(name));
+  });
+}
+
 // Deterministik "nə olardı" simulyasiyası: hədəf büdcəyə sığmaq üçün ən baha
 // qeyri-yemək item-larını (əyləncə/attraksion) bir-bir atır. Hər gündə ən azı
-// bir yer saxlanır; yemək və otel toxunulmazdır. LLM çağırışı YOXDUR.
+// bir yer saxlanır; yemək, otel və istifadəçinin mütləq istədiyi yerlər toxunulmazdır.
+// LLM çağırışı YOXDUR.
 export function optimizeForBudget(
   itinerary: Itinerary,
   trip: Trip,
@@ -41,7 +59,7 @@ export function optimizeForBudget(
     for (const d of days) {
       if (d.items.length <= 1) continue;
       for (const it of d.items) {
-        if (it.category === "food") continue;
+        if (it.category === "food" || isMustVisit(it, trip)) continue;
         if (!best || it.est_cost > best.item.est_cost) best = { items: d.items, item: it };
       }
     }

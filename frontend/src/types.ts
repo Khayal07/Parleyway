@@ -57,6 +57,8 @@ export interface ItineraryItem {
   lon?: number | null;
   start_time?: string;
   wiki?: string | null;
+  // The user's own words for a place they asked for; such a stop is never dropped
+  must_visit?: string;
 }
 
 export type PlaceType = "airport" | "hotel" | "center" | "stop";
@@ -66,6 +68,8 @@ export interface DayEvent {
   kind: "arrival" | "bag_drop" | "check_in" | "check_out" | "bag_pickup" | "hotel_change" | "departure";
   at: "start" | "end";
   time: string;
+  // A flight soon after midnight: this step happens the evening before
+  previous_day?: boolean;
   place?: string | null;
   bags_stored?: boolean;
   from?: string | null;
@@ -129,7 +133,7 @@ export interface Airport {
 }
 
 // Plans made before hotel bases: one nightly estimate
-export interface LegacyLodging {
+interface LegacyLodging {
   nightly: number;
   nights: number;
   rooms: number;
