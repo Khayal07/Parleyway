@@ -1,20 +1,26 @@
+import type { IconName } from "./components/Icon";
+import type { Translation } from "./i18n";
+import { fill } from "./lib/lodging";
 import type { ItineraryDay } from "./types";
 
-/** WMO hava kodu → emoji (Open-Meteo weather_code). */
-function weatherEmoji(code: number): string {
-  if (code <= 1) return "☀️";
-  if (code <= 3) return "⛅";
-  if (code <= 48) return "🌫️";
-  if (code <= 57) return "🌦️";
-  if (code <= 67) return "🌧️";
-  if (code <= 77) return "🌨️";
-  if (code <= 82) return "🌧️";
-  if (code <= 86) return "🌨️";
-  return "⛈️";
+type Weather = NonNullable<ItineraryDay["weather"]>;
+
+/** The WMO weather code of Open-Meteo as one of our icons. */
+export function weatherIcon({ code }: Weather): IconName {
+  if (code <= 1) return "sun";
+  if (code <= 3) return "cloud";
+  if (code <= 48) return "fog";
+  if (code <= 67 || (code >= 80 && code <= 82)) return "rain";
+  if (code <= 86) return "snow";
+  return "storm";
 }
 
-/** "⛅ 18°/9°", or only the sign when the forecast has no temperatures. */
-export function weatherText({ code, t_max, t_min }: NonNullable<ItineraryDay["weather"]>): string {
-  const sign = weatherEmoji(code);
-  return t_max == null || t_min == null ? sign : `${sign} ${t_max}°/${t_min}°`;
+/** "9° to 18°, 40% chance of rain"; a part that the forecast does not have is left out. */
+export function weatherText({ t_max, t_min, precip }: Weather, t: Translation): string {
+  return [
+    t_max != null && t_min != null && fill(t.weather.degrees, { min: t_min, max: t_max }),
+    precip != null && fill(t.weather.rain, { n: precip }),
+  ]
+    .filter(Boolean)
+    .join(", ");
 }

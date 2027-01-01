@@ -1,13 +1,15 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import App from "../App";
-import ItineraryPanel from "../components/ItineraryPanel";
+import Timetable from "../components/trip/Timetable";
+import { translations } from "../i18n";
+import { buildDays } from "../lib/daybook";
 import PrintableItinerary from "../components/PrintableItinerary";
 import type { DayEvent, Itinerary, LodgingV2 } from "../types";
 import { fakeApi, item, plan, reply, signedIn, trip } from "./helpers";
 
 const onChange = vi.fn();
-const onFocusItem = vi.fn();
+const onSelect = vi.fn();
 const twoDays: Itinerary = {
   days: [
     { day: 1, date: "2027-02-01", items: [item("Colosseo"), item("Trevi"), item("Pantheon")] },
@@ -25,16 +27,16 @@ function show(itinerary: Itinerary, editable = true) {
     return reply(init?.method === "PATCH" ? itinerary : { rates: {} });
   });
   return render(
-    <ItineraryPanel
-      itinerary={itinerary}
-      currency="USD"
-      selectedDay={0}
-      onSelectDay={() => {}}
+    <Timetable
       tripId="t1"
+      itinerary={itinerary}
+      pages={buildDays(itinerary, "Rome", translations.en)}
+      currency="USD"
+      currentRow={undefined}
       editable={editable}
+      onSelect={onSelect}
       onChange={onChange}
       onError={() => {}}
-      onFocusItem={onFocusItem}
     />,
   );
 }
@@ -43,7 +45,7 @@ const savedDays = () => JSON.parse(saved[0]).days as { day: number; items: strin
 
 beforeEach(() => {
   onChange.mockClear();
-  onFocusItem.mockClear();
+  onSelect.mockClear();
 });
 
 describe("moving a stop", () => {
@@ -88,8 +90,7 @@ describe("moving a stop", () => {
     ]);
   });
 
-  test("to another day leaves the second stop of the same name where it is", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {}); // two rows with the same key
+  test("to another day leaves the other stop of the same name where it is", async () => {
     show({
       days: [
         { day: 1, date: "2027-02-01", items: [item("Trevi"), item("Colosseo"), item("Trevi")] },
@@ -103,7 +104,7 @@ describe("moving a stop", () => {
     await press("Space");
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(savedDays()).toEqual([
-      { day: 1, items: ["Colosseo", "Trevi"] },
+      { day: 1, items: ["Trevi", "Colosseo"] },
       { day: 2, items: ["Trevi"] },
     ]);
   });
@@ -145,7 +146,7 @@ test("the name of a stop is a button that shows it on the map", () => {
   const name = screen.getByRole("button", { name: "Trevi" });
   expect(fireEvent.keyDown(name, { code: "Enter" })).toBe(true); // not the start of a drag
   fireEvent.click(name);
-  expect(onFocusItem).toHaveBeenCalledWith(1, twoDays.days[0].items[1]);
+  expect(onSelect).toHaveBeenCalledWith({ day: 1, t: 9 * 60 + 30 });
 });
 
 test("moving is explained in the language of the page", async () => {
@@ -154,7 +155,7 @@ test("moving is explained in the language of the page", async () => {
   window.history.replaceState({}, "", "/?trip=rome");
   fakeApi(() => reply(trip("rome", "Rome")));
   render(<App />);
-  await screen.findByText("KONSENSUS AXINI");
+  await waitFor(() => expect(document.querySelector(".trip-screen")).toBeTruthy());
   const handle = document.querySelector<HTMLElement>("[aria-roledescription=sortable]")!;
   expect(document.getElementById(handle.getAttribute("aria-describedby")!)!.textContent).toContain("boşluq");
   fireEvent.keyDown(handle, { code: "Space" });
@@ -179,15 +180,23 @@ const lodging: LodgingV2 = {
 };
 const departure: DayEvent = { kind: "departure", at: "end", time: "21:25", previous_day: true, flight: "00:40" };
 const night: Itinerary = { ...plan(item("Colosseo")), lodging };
-night.days = [{ ...night.days[0], events: [departure], weather: { code: 3, t_max: null, t_min: null, precip: null } }];
+night.days = [{ ...night.days[0], events: [departure], weather: { code: 3, t_max: null, t_min: null, precip: 43 } }];
+
+async function openShared(itinerary: Itinerary) {
+  window.history.replaceState({}, "", "/?share=abc");
+  fakeApi(() => reply(trip("rome", "Rome", { itinerary })));
+  render(<App />);
+  await waitFor(() => expect(document.querySelector(".plan")).toBeTruthy());
+  document.querySelector<HTMLElement>(".print-only")!.textContent = "";
+}
 
 describe.each([
-  ["the itinerary", () => show(night)],
+  ["the plan", () => openShared(night)],
   ["the PDF", () => render(<PrintableItinerary trip={trip("rome", "Rome")} itinerary={night} />)],
 ])("%s", (_name, draw) => {
-  beforeEach(() => {
+  beforeEach(async () => {
     fakeApi(() => undefined);
-    draw();
+    await draw();
   });
   const text = () => document.body.textContent!;
 
@@ -200,11 +209,11 @@ describe.each([
   });
 
   test("says which flight time was assumed", () => {
-    expect(text()).toContain("Landing time not given — assumed 10:00");
+    expect(text()).toContain("Landing time not given, assumed 10:00");
   });
 
   test("shows no degrees when the forecast has none", () => {
-    expect(text()).toContain("⛅");
+    expect(text()).toContain("43% chance of rain");
     expect(text()).not.toContain("°");
   });
 });

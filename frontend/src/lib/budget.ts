@@ -1,5 +1,4 @@
 import type { Itinerary, Trip } from "../types";
-import type { LiveProposal } from "../hooks/useLivePoints";
 import { lodgingParts } from "./lodging";
 
 // Exact to the cent: whoever shows an amount rounds it, rounding earlier makes a plan that costs
@@ -56,9 +55,4 @@ export function budgetFromItinerary(itinerary: Itinerary, trip: Trip): BudgetAll
     trip.budget,
     parts.transfers,
   );
-}
-
-// Live estimate from the last proposal while the agents negotiate
-export function budgetFromLive(live: LiveProposal, trip: Trip): BudgetAllocation {
-  return allocate(live.points, trip.travelers, live.lodging, trip.budget);
 }

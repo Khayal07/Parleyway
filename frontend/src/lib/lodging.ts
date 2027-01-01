@@ -100,7 +100,7 @@ export function eventText(e: DayEvent, t: Translation): string {
   }
 }
 
-/** "Hotels (est.): 420 USD · Transfers (est.): 80 USD", or the one line of an older plan. */
+/** "Hotels (est.): 420 USD, Transfers (est.): 80 USD", or the one line of an older plan. */
 export function lodgingTotal(lodging: Lodging, currency: string, t: Translation): string {
   if (!isV2(lodging)) {
     const { nights, rooms, nightly, total } = lodging;
@@ -108,7 +108,7 @@ export function lodgingTotal(lodging: Lodging, currency: string, t: Translation)
   }
   const hotels = `${t.lodgingUi.hotelsTotal}: ${lodging.stays_total} ${currency}`;
   if (lodging.transfers.length === 0) return hotels;
-  return `${hotels} · ${t.lodgingUi.transfersTotal}: ${lodging.transfers_total} ${currency}`;
+  return `${hotels}, ${t.lodgingUi.transfersTotal}: ${lodging.transfers_total} ${currency}`;
 }
 
 /** Which flight times were not given and had to be assumed, "" when all are known. */
@@ -119,15 +119,15 @@ export function assumedTimes(lodging: LodgingV2, t: Translation): string {
     assumed?.departure && departure && fill(t.lodgingUi.assumedDeparture, { time: departure }),
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(". ");
 }
 
-// "27 km · ~80 min · ~40 USD est." for transfer steps, "" otherwise
+// "27 km, ~80 min, ~40 USD est." for transfer steps, "" otherwise
 export function transferText(e: DayEvent, t: Translation, currency: string): string {
   if (e.km == null || e.minutes == null) return "";
   const parts = [fill(t.lodgingUi.transferInfo, { km: e.km, min: e.minutes })];
   parts.push(e.cost_est != null ? `~${e.cost_est} ${currency} ${t.lodgingUi.est}` : `— ${t.lodgingUi.est}`);
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export const EVENT_ICONS: Record<DayEvent["kind"], string> = {

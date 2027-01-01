@@ -33,7 +33,7 @@ export default function PoiThumb({ wiki, size }: Props) {
       alt="" // the name of the place stands right next to it
       loading="lazy"
       onError={() => setFailed(true)}
-      className="rounded-md object-cover"
+      className="photo"
       style={{ width: size, height: size }}
     />
   );

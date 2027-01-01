@@ -4,21 +4,24 @@ import { useT } from "../i18n";
 function CrashNote() {
   const t = useT();
   return (
-    <div role="alert" className="flex flex-col items-center gap-4 px-4 py-10 text-center text-sm text-muted">
-      {t.crashed}
-      <button
-        onClick={() => window.location.reload()}
-        className="rounded-lg border border-line px-3 py-1.5 text-ink transition-all hover:border-muted hover:bg-surface active:translate-y-px"
-      >
+    <div role="alert" className="crash">
+      <p className="l">{t.crashed}</p>
+      <button onClick={() => window.location.reload()} className="in-glass btn">
         {t.reload}
       </button>
     </div>
   );
 }
 
+interface Props {
+  children: ReactNode;
+  /** Shown instead of the note with the reload button. */
+  fallback?: ReactNode;
+}
+
 /** A note with a reload button instead of a blank page. It also covers code that is loaded later
  * and is gone from the server after a new release. */
-export default class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+export default class ErrorBoundary extends Component<Props, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -26,6 +29,7 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, { 
   }
 
   render() {
-    return this.state.failed ? <CrashNote /> : this.props.children;
+    if (!this.state.failed) return this.props.children;
+    return this.props.fallback ?? <CrashNote />;
   }
 }

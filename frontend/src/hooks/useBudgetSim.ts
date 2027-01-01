@@ -20,11 +20,12 @@ export function useBudgetSim(
   // Sürgü sərhədləri əsl plana görə sabit qalır (preview-a görə sürüşməsin)
   const range = useMemo(() => {
     if (!itinerary) return null;
-    const { lodging, transfers, food, spent } = budgetFromItinerary(itinerary, trip);
-    // Hotels, transfers and food are never trimmed by the simulator. The start is rounded up: a few
-    // cents below the price of the plan would already take a stop out
-    const start = Math.ceil(spent);
-    return { min: Math.round(lodging + transfers + food), max: Math.max(trip.budget, start), start };
+    // Rounded up: a few cents below the price of the plan would already take a stop out
+    const start = Math.ceil(budgetFromItinerary(itinerary, trip).spent);
+    // The cheapest plan there is: hotels, transfers, food and must-visit places always stay
+    const cheapest = optimizeForBudget(itinerary, trip, 0).itinerary;
+    const min = Math.ceil(budgetFromItinerary(cheapest, trip).spent);
+    return { min, max: Math.max(trip.budget, start), start };
   }, [itinerary, trip]);
 
   const preview = useMemo(
@@ -53,6 +54,8 @@ export function useBudgetSim(
   };
 
   return {
+    /** False when no place could be left out. */
+    useful: range != null && range.min < range.start,
     target,
     setTarget,
     open: () => range && setTarget(range.start),
