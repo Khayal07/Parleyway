@@ -1,0 +1,17 @@
+/* On paper: only PrintableItinerary, black on white */
+.print-only { display: none; }
+
+@media print {
+  html, body, #root { height: auto; }
+  body { overflow: visible; background: #fff !important; color: #000 !important; }
+  .app-screen { display: none; }
+  .print-only {
+    display: block;
+    padding: 14mm;
+    /* Without this only the first page has a top and only the last one a bottom margin */
+    box-decoration-break: clone;
+  }
+  /* The browser writes the address and the date into the page margin; without one there is no place
+     for them, and the space around the text comes from the padding above */
+  @page { margin: 0; }
+}

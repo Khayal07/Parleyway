@@ -1,0 +1,70 @@
+/* Phones and tablets held upright: the panels come up from below (the same width as in hooks/useNarrow.ts) */
+.grip { display: none; }
+
+@media (max-width: 840px) {
+  .veil { width: 100%; height: 264px; background: linear-gradient(var(--sky) 24%, color-mix(in srgb, var(--sky) 64%, transparent) 72%, transparent); }
+  [data-sheet="full"] .veil { height: 112px; }
+  .notice { top: 72px; bottom: auto; left: 16px; right: 16px; width: auto; max-width: none; }
+  .top .nav button { padding: 0 12px; }
+  .top, .top.beside-panel { right: 0; height: 64px; padding: 0 8px 0 var(--edge); gap: 8px; }
+  .menu { position: absolute; right: 8px; top: 64px; z-index: 6; display: grid; min-width: 240px; padding: 8px; --g-radius: 32px; }
+  .menu button { min-height: 48px; padding: 0 16px; border-radius: 24px; text-align: left; font-weight: 500; }
+  .menu .who { padding: 8px 16px; overflow-wrap: anywhere; }
+  .trip-screen > .trip-actions { position: fixed; right: 64px; top: 8px; z-index: 6; }
+
+  .say { top: 72px; }
+  .lead { margin-top: 16px; font-size: var(--s); line-height: 24px; }
+  .meter { margin: 16px 0 24px; max-width: none; }
+
+  .landing { --credit-left: 16px; --credit-bottom: 4px; }
+  .landing .acts { position: fixed; left: 8px; right: 8px; bottom: 32px; width: auto; max-width: none; margin: 0; }
+  .landing .acts .primary { width: 100%; }
+  .card { left: 8px; right: 8px; bottom: 112px; width: auto; padding: 16px; --g-radius: 24px; }
+  .card h2 { margin-bottom: 8px; font-size: var(--s); line-height: 24px; }
+  .card blockquote { display: none; }
+
+  .feed, .plan { left: 8px; right: 8px; width: auto; }
+  .feed { top: auto; bottom: 8px; height: 376px; }
+  .feed .scroll { padding: 16px; }
+  .feed .bar { padding: 8px 16px 16px; }
+  .msg { gap: 0 8px; }
+
+  .trip-screen .plan {
+    top: 144px;
+    bottom: auto;
+    height: calc(100dvh - 144px);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    animation: none;
+    translate: 0 var(--y, 400px);
+    will-change: translate;
+  }
+  .trip-screen .plan.glide { transition: translate 0.5s cubic-bezier(0.2, 1.1, 0.3, 1); }
+  .sheet-top { flex: none; touch-action: none; }
+  .sheet-top .dial-row { padding: 0 24px 0 16px; gap: 16px; }
+  .grip { display: block; width: 100%; height: 24px; cursor: grab; }
+  .grip::after { content: ""; display: block; width: 40px; height: 4px; margin: 0 auto; border-radius: 2px; background: color-mix(in srgb, var(--g-ink) 40%, transparent); }
+  .hours { height: 88px; }
+  .hours .lab { display: none; }
+  .hours .strip { top: 16px; height: 32px; border-radius: 16px; }
+  .hours .at { top: 24px; }
+  .hours .knob { top: 8px; height: 48px; }
+  .hours input { inset: 4px -8px auto; }
+  .days { margin: 0 16px; }
+  .list { flex: none; padding: 16px 16px 24px; }
+  .money { padding: 16px 0 0; margin-top: 16px; }
+
+  /* The form and the lists are pages that scroll */
+  .page { --credit-left: 16px; --credit-bottom: 4px; top: 64px; overflow-y: auto; pointer-events: auto; padding: 8px 8px 32px; }
+  .page .say { position: relative; inset: auto; width: auto; padding: 0 16px; }
+  .page .plan { position: relative; inset: auto; margin-top: 24px; animation: none; }
+  .page .recent { display: none; }
+  .brief .scroll, .page .trips { overflow: visible; }
+  .brief .scroll { padding: 24px 16px; }
+  .brief .bar { padding: 0 16px 16px; border: 0; }
+  .dialog { padding: 24px 16px; --g-radius: 24px; }
+}
+
+@media (max-width: 840px) and (prefers-reduced-motion: reduce) {
+  .trip-screen .plan.glide { transition: none; }
+}

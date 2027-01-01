@@ -1,0 +1,55 @@
+/* The flat map (components/map/FlatMap.tsx), and the line with the source of the map data */
+.flat-map { position: absolute; inset: 0; z-index: 0; font: inherit; background: var(--ground); }
+.flat-tiles { filter: saturate(0.4) brightness(1.06) contrast(0.9); }
+.night .flat-tiles { filter: invert(1) hue-rotate(190deg) saturate(0.5) brightness(0.8) contrast(0.86); }
+
+.flat-leg { stroke: var(--thread); stroke-width: 5; stroke-linecap: round; }
+.flat-leg.is-ride { stroke-width: 3; stroke-dasharray: 2 8; }
+.flat-leg.is-refused { stroke-dasharray: 8 12; opacity: 0.64; }
+.flat-leg.is-faint { opacity: 0.2; }
+
+.flat-pin { display: grid; place-items: center; }
+.flat-pin i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--red);
+  border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgb(10 20 30 / 0.4);
+}
+.flat-pin.is-hotel i, .flat-pin.is-airport i { border-radius: 4px; background: var(--navy); }
+.flat-pin.is-refused i { background: var(--stripes); }
+.flat-pin.is-chosen i { scale: 1.5; }
+.flat-pin.is-faint { opacity: 0.32; }
+.flat-pin.is-walker i { background: #fff; border-color: var(--navy); }
+.flat-pin .tag { position: absolute; bottom: 24px; }
+
+/* The labels on the columns are part of the scene, not glass */
+.tag {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #fff;
+  color: rgb(11 32 48);
+  font-size: var(--xs);
+  line-height: 16px;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgb(10 20 30 / 0.3);
+}
+.tag b { font-weight: 600; }
+.is-chosen .tag { background: rgb(190 34 24); color: #fff; }
+.is-refused .tag, .is-walker .tag { background: var(--navy); color: #fff; }
+
+.credit {
+  position: absolute;
+  z-index: 1;
+  left: var(--credit-left);
+  bottom: var(--credit-bottom);
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--g-ink);
+  background: color-mix(in srgb, var(--g-solid) 80%, transparent);
+}
+.credit a:hover { text-decoration: underline; }
