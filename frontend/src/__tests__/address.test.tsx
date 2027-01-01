@@ -15,7 +15,7 @@ const api = (call: string) => {
   if (call.endsWith("/stream-ticket")) return reply({ ticket: "k" });
 };
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByText(name));
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const at = (address: string) => window.history.replaceState({}, "", address);
 const here = () => window.location.pathname + window.location.search;
 const cityOnScreen = (city: string) => screen.findByText(city, { selector: "h2" });
@@ -23,7 +23,7 @@ const cityOnScreen = (city: string) => screen.findByText(city, { selector: "h2" 
 function signIn() {
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "a@b.c" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "12345678" } });
-  click("Log in");
+  fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
 }
 
 beforeEach(() => {
@@ -43,7 +43,7 @@ describe("signed in", () => {
     expect(document.title).toBe("Rome — Parleyway");
 
     act(() => window.history.back());
-    await waitFor(() => expect(screen.queryByText("CONSENSUS STREAM")).toBeNull());
+    await waitFor(() => expect(document.querySelector(".trip-screen")).toBeNull());
     expect(await screen.findByText("Paris", { selector: "strong" })).toBeTruthy();
     expect(here()).toBe("/");
 
@@ -64,7 +64,7 @@ describe("signed in", () => {
     fakeApi(api);
     render(<App />);
     expect(await screen.findByText("This trip was not found.")).toBeTruthy();
-    expect(screen.getByText("Where are we going?")).toBeTruthy();
+    expect(screen.getByText("Where are you going?")).toBeTruthy();
   });
 
   test("a running trip continues after a reload", async () => {
@@ -81,7 +81,7 @@ describe("signed in", () => {
     await cityOnScreen("Rome");
     click(button);
     expect(here()).toBe("/");
-    await waitFor(() => expect(screen.queryByText("CONSENSUS STREAM")).toBeNull());
+    await waitFor(() => expect(document.querySelector(".trip-screen")).toBeNull());
   });
 
   test("after an expired session, signing in again leads back to the trip", async () => {
@@ -94,7 +94,7 @@ describe("signed in", () => {
     });
     render(<App />);
     await screen.findByText(/Your session has expired/);
-    click("Sign in");
+    click("Log in");
     signIn();
     await cityOnScreen("Rome");
   });
@@ -127,11 +127,11 @@ describe("a trip that is saved while the user goes elsewhere", () => {
     fakeApi((c) => (c === "POST /api/trips" ? saved.promise : api(c)));
     render(<App />);
     const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-    set("City", "Rome");
+    set("Where are you going?", "Rome");
     set("Start", inDays(30));
     set("End", inDays(31));
     set("Budget", "500");
-    click("Launch the agents →");
+    click("Let them argue");
     return () => act(async () => saved.resolve(reply({ ...rome, status: "pending" }, 201)));
   };
 
@@ -150,7 +150,7 @@ describe("a trip that is saved while the user goes elsewhere", () => {
     await answer();
     expect(here()).toBe("/");
     expect(FakeEventSource.opened).toHaveLength(0);
-    expect(document.body.textContent).not.toContain("CONSENSUS STREAM");
+    expect(document.querySelector(".trip-screen")).toBeNull();
   });
 });
 

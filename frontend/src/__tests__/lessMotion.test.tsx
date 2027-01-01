@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import L from "leaflet";
 import { beforeEach, expect, test, vi, type MockInstance } from "vitest";
 import App from "../App";
@@ -15,17 +15,18 @@ beforeEach(async () => {
   fly = vi.spyOn(L.Map.prototype, "flyTo");
   set = vi.spyOn(L.Map.prototype, "setView");
   window.history.replaceState({}, "", "/?share=abc");
-  const twoDays = plan(item("A"), item("B", { lat: 41.95 }));
+  const twoDays = plan(item("A"), item("B", { lat: 41.95, start_time: "12:00" }));
   twoDays.days.push({ day: 2, date: "2027-02-02", items: [item("C", { lat: 41.8 })] });
   fakeApi(() => reply(trip("rome", "Rome", { itinerary: twoDays })));
   render(<App />);
   await screen.findByRole("slider", { name: "Drag to fly the route" });
+  await waitFor(() => expect(document.querySelector(".flat-map")).toBeTruthy());
   set.mockClear();
 });
 
 test.each([
-  ["the timeline", () => fireEvent.keyDown(screen.getByRole("slider"), { key: "ArrowRight" })],
-  ["another day", () => fireEvent.click(screen.getAllByText("Day 2")[0])],
+  ["the clock", () => fireEvent.keyDown(screen.getByRole("slider"), { key: "ArrowRight" })],
+  ["another day", () => fireEvent.click(screen.getByRole("button", { name: /^Day 2/ }))],
 ])("for %s", (_name, move) => {
   move();
   expect(fly).not.toHaveBeenCalled();

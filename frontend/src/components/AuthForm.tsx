@@ -30,53 +30,46 @@ export default function AuthForm({ onAuthed, initialMode }: Props) {
     }
   };
 
-  const field =
-    "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/20";
-  const label = "mb-1 block font-mono text-[11px] tracking-wider text-muted uppercase";
-
   return (
-    <form onSubmit={handleSubmit} className="panel panel-lg p-6 sm:p-8">
-      <h2 className="font-display text-2xl font-semibold tracking-tight">{t.authTitle}</h2>
-      <p className="mb-6 mt-1 text-sm text-muted">{t.authSubtitle}</p>
-
-      <div className="space-y-4">
-        <div>
-          <label className={label} htmlFor="email">{t.email}</label>
-          <input id="email" type="email" className={field} required autoComplete="email" autoFocus
-            value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
-        <div>
-          <label className={label} htmlFor="password">{t.password}</label>
-          <input id="password" type="password" className={field} required minLength={8}
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            value={password} onChange={(e) => setPassword(e.target.value)} />
-          {mode === "register" && <p className="mt-1 text-xs text-muted">{t.passwordHint}</p>}
-        </div>
+    <form onSubmit={handleSubmit} className="stack">
+      <div>
+        <h2 className="l">{mode === "login" ? t.login : t.registerAction}</h2>
+        <p>{t.authSubtitle}</p>
+      </div>
+      <label className="field">
+        <span>{t.email}</span>
+        <input type="email" required autoComplete="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+      </label>
+      <div className="field">
+        <label className="legend" htmlFor="password">{t.password}</label>
+        <input id="password" type="password" required minLength={8}
+          autoComplete={mode === "login" ? "current-password" : "new-password"}
+          aria-describedby={mode === "register" ? "password-hint" : undefined}
+          value={password} onChange={(e) => setPassword(e.target.value)} />
+        {mode === "register" && <small id="password-hint">{t.passwordHint}</small>}
       </div>
 
       {error && (
-        <p role="alert" className="mt-4 text-sm text-alert">
+        <p role="alert" className="wrong">
           {t.apiErrors[error] ?? t.apiErrors.request_failed}
         </p>
       )}
 
-      <button
-        type="submit" disabled={busy}
-        className="mt-6 w-full rounded-lg bg-primary px-4 py-3 text-base font-semibold text-white shadow-panel transition-all hover:bg-primary-deep active:translate-y-px disabled:opacity-50"
-      >
-        {mode === "login" ? t.login : t.registerAction}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          setError(""); // it was about the other form
-          setMode(mode === "login" ? "register" : "login");
-        }}
-        className="mt-4 w-full text-center text-sm text-muted transition-colors hover:text-ink"
-      >
-        {mode === "login" ? t.needAccount : t.haveAccount}
-      </button>
+      <div>
+        <button type="submit" disabled={busy} className="in-glass btn solid wide">
+          {mode === "login" ? t.login : t.registerAction}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setError(""); // it was about the other form
+            setMode(mode === "login" ? "register" : "login");
+          }}
+          className="btn wide"
+        >
+          {mode === "login" ? t.needAccount : t.haveAccount}
+        </button>
+      </div>
     </form>
   );
 }

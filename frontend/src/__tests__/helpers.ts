@@ -39,7 +39,7 @@ export function trip(id: string, city: string, extra: Partial<TripDetail> = {}):
     messages: [
       { id: 1, agent: "system", round: 0, role: "info", content: "start", payload: { lat: 41.9, lon: 12.5 } },
     ],
-    itinerary: plan(item(`${city} one`), item(`${city} two`, { lat: 41.95, est_cost: 30 })),
+    itinerary: plan(item(`${city} one`), item(`${city} two`, { lat: 41.95, est_cost: 30, start_time: "11:30" })),
     ...extra,
   };
 }

@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, MotionConfig } from "motion/react";
+import { MotionConfig } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   clearAuth,
@@ -13,21 +13,26 @@ import {
 import AuthDialog from "./components/AuthDialog";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Header, { type View } from "./components/Header";
-import Landing from "./components/Landing";
-import MyTrips from "./components/MyTrips";
+import Landing from "./components/home/Landing";
+import MyTrips from "./components/home/MyTrips";
+import SharedGone from "./components/home/SharedGone";
+import PlannerHome from "./components/home/PlannerHome";
+import Icon from "./components/Icon";
 import PrintableItinerary from "./components/PrintableItinerary";
-import PlannerHome from "./components/PlannerHome";
 import { LangContext, getInitialLang, translations, type Lang } from "./i18n";
 import { planCenter } from "./lib/lodging";
 import { derivePhase, initialStreamState, streamReducer } from "./streamState";
 import type { Trip, TripDetail, TripInput } from "./types";
 
-// The map and the agent chat are a big part of the code and the landing page does not need them
-const loadMission = () => import("./components/MissionControl");
-const MissionControl = lazy(loadMission);
+// The trip screen is a big part of the code and the landing page does not need it
+const loadTripScreen = () => import("./components/trip/TripScreen");
+const TripScreen = lazy(loadTripScreen);
+const SampleTrip = lazy(() => import("./components/home/SampleTrip"));
 
 // The open trip is in the address (/?trip=<id>), so back, reload and bookmarks work
 const tripInUrl = () => new URLSearchParams(window.location.search).get("trip");
+
+const sampleInUrl = () => new URLSearchParams(window.location.search).has("sample");
 
 function putTripInUrl(id: string | null) {
   if (id !== tripInUrl()) window.history.pushState(null, "", id ? `/?trip=${encodeURIComponent(id)}` : "/");
@@ -45,7 +50,7 @@ export default function App() {
   const [starting, setStarting] = useState(false);
   const [draft, setDraft] = useState<TripInput>(); // what the form starts with
   const [error, setError] = useState(""); // an apiErrors code
-  const [selectedDay, setSelectedDay] = useState(0);
+  const [sample, setSample] = useState(sampleInUrl); // the sample run of the landing page
   const [authMode, setAuthMode] = useState<"login" | "register" | null>(() =>
     !shareToken && !userEmail && tripInUrl() ? "login" : null,
   );
@@ -69,7 +74,6 @@ export default function App() {
       status: detail.status,
       itinerary: detail.itinerary,
     });
-    setSelectedDay(0);
   };
 
   const closeTrip = () => {
@@ -83,7 +87,8 @@ export default function App() {
 
   const goTo = (next: View) => {
     closeTrip();
-    putTripInUrl(null);
+    setSample(false);
+    if (window.location.search) window.history.pushState(null, "", "/");
     setView(next);
   };
 
@@ -188,6 +193,12 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userEmail, shareToken]);
 
+  useEffect(() => {
+    const follow = () => setSample(sampleInUrl());
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, []);
+
   // After a failed run the form opens with what was typed before
   useEffect(() => {
     if (trip) setDraft(phase === "failed" ? trip : undefined);
@@ -195,7 +206,7 @@ export default function App() {
 
   // Signed in: the trip screen comes next, so its code may already load
   useEffect(() => {
-    if (userEmail || shareToken) loadMission().catch(() => {}); // the trip screen reports it
+    if (userEmail || shareToken) loadTripScreen().catch(() => {}); // the trip screen reports it
   }, [userEmail, shareToken]);
 
   useEffect(() => {
@@ -215,82 +226,65 @@ export default function App() {
     return itinerary && planCenter(itinerary);
   }, [messages, itinerary]);
 
-  const loadingNote = <p className="py-10 text-center font-mono text-sm text-muted">{t.loadingTrip}</p>;
+  const loadingNote = (
+    <div className="middle" role="status">
+      <p className="l">{t.loadingTrip}</p>
+      <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+    </div>
+  );
 
-  const mission = trip && (
+  // An answer that comes late belongs to the trip it was asked for, not to the one on screen now
+  const onTripError = (e: unknown) => {
+    if (e instanceof SessionExpiredError || tripIdRef.current === trip?.id) handleApiError(e);
+  };
+
+  const openSample = (on: boolean) => {
+    window.history.pushState(null, "", on ? "/?sample" : "/");
+    setSample(on);
+  };
+
+  // The screen itself says these two in bigger letters
+  const known = (shareToken && !trip && error === "share_link_invalid") || (phase === "failed" && error === "planning_failed");
+
+  const shownSample = sample && !trip && !shareToken;
+  const screen = loading ? (
+    loadingNote
+  ) : trip ? (
     <ErrorBoundary key={trip.id}>
       <Suspense fallback={loadingNote}>
-        <MissionControl
+        <TripScreen
           trip={trip}
           phase={phase}
-          status={status}
           messages={messages}
           itinerary={itinerary}
           cityCenter={cityCenter}
-          selectedDay={selectedDay}
-          onSelectDay={setSelectedDay}
           onItineraryChange={(it) => {
             if (tripIdRef.current !== trip.id) return;
             setError("");
             dispatch({ type: "itinerary", itinerary: it });
           }}
-          onError={(e) => {
-            // A late error of a trip that is no longer on screen; an ended session always counts
-            if (tripIdRef.current !== trip.id && !(e instanceof SessionExpiredError)) return;
-            handleApiError(e);
-          }}
+          onError={onTripError}
           onSuccess={() => setError("")}
-          // While the error message is open it has this button itself
-          onRetry={phase === "waiting" && !error ? () => attachStream(trip.id) : undefined}
+          onRetry={() => attachStream(trip.id)}
+          onEdit={shareToken ? undefined : () => goTo("planner")}
           readOnly={!!shareToken}
         />
       </Suspense>
     </ErrorBoundary>
-  );
-
-  const screen = loading ? (
-    loadingNote
   ) : shareToken ? (
-    <div className="flex min-h-0 flex-1 flex-col">{mission}</div>
+    <SharedGone />
+  ) : shownSample ? (
+    <ErrorBoundary>
+      <Suspense fallback={loadingNote}>
+        <SampleTrip />
+      </Suspense>
+    </ErrorBoundary>
   ) : !userEmail ? (
-    <div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4">
-      <Landing onStart={setAuthMode} />
-    </div>
-  ) : !trip && view === "myTrips" ? (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <MyTrips onOpen={loadTrip} onNew={() => goTo("planner")} onError={handleApiError} />
-    </div>
+    <Landing onStart={() => setAuthMode("register")} onWatch={() => openSample(true)} covered={signingIn} />
+  ) : view === "myTrips" ? (
+    <MyTrips onOpen={loadTrip} onNew={() => goTo("planner")} onError={handleApiError} />
   ) : (
-    <AnimatePresence mode="wait">
-      {!trip ? (
-        <motion.div
-          key="form"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, filter: "blur(4px)" }}
-          transition={{ duration: 0.3 }}
-          className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-2 sm:pt-4"
-        >
-          <PlannerHome
-            defaults={draft}
-            onSubmit={start}
-            busy={starting}
-            onOpenTrip={loadTrip}
-            onError={handleApiError}
-          />
-        </motion.div>
-      ) : (
-        <motion.div
-          key="mission"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.35 }}
-          className="flex min-h-0 flex-1 flex-col"
-        >
-          {mission}
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <PlannerHome defaults={draft} onSubmit={start} busy={starting} onOpenTrip={loadTrip} onError={handleApiError} />
   );
 
   return (
@@ -310,38 +304,32 @@ export default function App() {
             }}
           />
         )}
-        <div className="app-screen mx-auto flex h-dvh max-w-[1700px] flex-col px-4 py-5" inert={signingIn}>
+        <div className="app-screen" inert={signingIn}>
           <Header
             userEmail={userEmail}
             shared={!!shareToken}
-            tripOpen={!!trip}
+            city={trip?.city ?? null}
+            sample={shownSample}
             view={view}
+            besidePanel={!!trip || shownSample || !!userEmail}
             onLang={setLang}
-            onGoTo={goTo}
+            onGoTo={(next) => (shareToken ? window.location.assign("/") : goTo(next))}
             onSignIn={() => setAuthMode("login")}
             onLogout={logout}
           />
-
-          {error && (
-            <div
-              role="alert"
-              className="mb-4 flex items-start gap-3 rounded-lg border border-alert/40 bg-alert/5 px-4 py-3 text-sm text-alert"
-            >
-              <span className="min-w-0 flex-1">{t.apiErrors[error] ?? t.apiErrors.request_failed}</span>
+          {error && !known && (
+            <div role="alert" className="notice">
+              <p>{t.apiErrors[error] ?? t.apiErrors.request_failed}</p>
               {trip && phase === "waiting" && (
-                <button
-                  onClick={() => attachStream(trip.id)}
-                  className="font-semibold underline underline-offset-2"
-                >
+                <button type="button" onClick={() => attachStream(trip.id)}>
                   {t.tryAgain}
                 </button>
               )}
-              <button onClick={() => setError("")} aria-label={t.close} className="-my-1 h-7 w-7 shrink-0">
-                ✕
+              <button type="button" onClick={() => setError("")} aria-label={t.close}>
+                <Icon name="close" />
               </button>
             </div>
           )}
-
           {screen}
         </div>
       </MotionConfig>

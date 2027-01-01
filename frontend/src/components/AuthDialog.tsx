@@ -1,6 +1,8 @@
 import { useDialog } from "../hooks/useDialog";
 import { useT } from "../i18n";
 import AuthForm from "./AuthForm";
+import Glass from "./Glass";
+import Icon from "./Icon";
 
 interface Props {
   initialMode: "login" | "register";
@@ -14,21 +16,17 @@ export default function AuthDialog({ initialMode, onAuthed, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-[2000] flex items-start justify-center overflow-y-auto bg-ink/40 p-4 pt-16 sm:items-center sm:pt-4 print:hidden"
+      className="scrim print:hidden"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div role="dialog" aria-modal="true" aria-label={t.authTitle} className="relative w-full max-w-md">
-        <button
-          onClick={onClose}
-          aria-label={t.close}
-          className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface hover:text-ink"
-        >
-          ✕
+      <Glass read role="dialog" aria-modal="true" aria-label={t.authTitle} className="dialog">
+        <button type="button" onClick={onClose} aria-label={t.close} className="in-glass btn icon-btn shut">
+          <Icon name="close" />
         </button>
         <AuthForm initialMode={initialMode} onAuthed={onAuthed} />
-      </div>
+      </Glass>
     </div>
   );
 }

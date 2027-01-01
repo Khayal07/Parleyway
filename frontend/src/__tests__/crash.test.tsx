@@ -4,7 +4,7 @@ import App from "../App";
 import { fakeApi, reply, signedIn, trip } from "./helpers";
 
 // After a new release the old file with the trip screen is gone from the server
-vi.mock("../components/MissionControl", () => {
+vi.mock("../components/trip/TripScreen", () => {
   throw new Error("Failed to fetch dynamically imported module");
 });
 
@@ -16,5 +16,5 @@ test("a part of the page that cannot be loaded leaves the rest usable", async ()
   render(<App />);
   expect(await screen.findByText("Reload the page")).toBeTruthy();
   fireEvent.click(screen.getByText("New trip"));
-  expect(await screen.findByText("Where are we going?")).toBeTruthy();
+  expect(await screen.findByText("Where are you going?")).toBeTruthy();
 });

@@ -2,14 +2,15 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { getEmail } from "../api";
 import App from "../App";
-import { fakeApi, fakeStreams, FakeEventSource, inDays, item, later, plan, reply, signedIn, trip } from "./helpers";
+import { fakeApi, fakeStreams, FakeEventSource, inDays, item, later, media, plan, reply, signedIn, trip } from "./helpers";
 
-const EXPIRED = "Your session has expired — please log in again.";
+const EXPIRED = "Your session has expired. Please log in again.";
 const expired = () => reply({ detail: "token_invalid" }, 401);
 const rome = trip("rome", "Rome");
 const paris = trip("paris", "Paris");
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByText(name));
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const tripOpen = () => waitFor(() => expect(document.querySelector(".trip-screen")).toBeTruthy());
 // The finished plan is in the page twice: on screen and in the hidden print view
 const onScreen = () => document.querySelector(".app-screen")!.textContent!;
 
@@ -17,12 +18,12 @@ const onScreen = () => document.querySelector(".app-screen")!.textContent!;
 async function openTrip(city: string) {
   click("My trips");
   fireEvent.click(await screen.findByText(city, { selector: "strong" }));
-  await screen.findByText("CONSENSUS STREAM");
+  await tripOpen();
 }
 
 function fillForm() {
   const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  set("City", "Rome");
+  set("Where are you going?", "Rome");
   set("Start", inDays(30));
   set("End", inDays(31));
   set("Budget", "500");
@@ -39,7 +40,7 @@ describe("expired session", () => {
     fakeApi(expired);
     render(<App />);
     expect(await screen.findByText(EXPIRED)).toBeTruthy();
-    expect(screen.queryByText("Where are we going?")).toBeNull();
+    expect(screen.queryByText("Where are you going?")).toBeNull();
     expect(screen.queryByText("a@b.c")).toBeNull();
   });
 
@@ -64,7 +65,7 @@ describe("expired session", () => {
       "applying a cheaper plan",
       "PATCH /api/trips/rome/itinerary",
       () => {
-        click(/BUDGET SIMULATOR/);
+        click("Spend less");
         fireEvent.change(screen.getByLabelText("Drag to explore a tighter budget"), { target: { value: "30" } });
         click("Apply");
       },
@@ -84,12 +85,12 @@ describe("expired session", () => {
     expect(await screen.findByText(EXPIRED)).toBeTruthy();
     expect(calls).toContain(call);
 
-    click("Sign in");
+    click("Log in");
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "next@user.az" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "12345678" } });
-    click("Log in");
+    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
     await screen.findByText("next@user.az");
-    expect(document.body.textContent).not.toContain("CONSENSUS STREAM");
+    expect(document.querySelector(".trip-screen")).toBeNull();
     expect(screen.queryByText(EXPIRED)).toBeNull();
     expect(await screen.findByText("This trip was not found.")).toBeTruthy();
   });
@@ -100,8 +101,10 @@ test("My trips stops loading when the list cannot be read", async () => {
   fakeApi(() => reply(undefined, 502));
   render(<App />);
   click("My trips");
-  expect(await screen.findByText("Something went wrong — please try again.")).toBeTruthy();
-  expect(screen.queryByText("...")).toBeNull();
+  expect(await screen.findByText("Something went wrong. Please try again.")).toBeTruthy();
+  expect(screen.queryByText("Loading…")).toBeNull();
+  expect(screen.getByText("The list did not load")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
 describe("starting a trip", () => {
@@ -115,10 +118,10 @@ describe("starting a trip", () => {
     });
     render(<App />);
     fillForm();
-    const button = screen.getByText<HTMLButtonElement>("Launch the agents →");
+    const button = screen.getByText<HTMLButtonElement>("Let them argue");
     fireEvent.click(button);
     expect(button.disabled).toBe(true);
-    expect(button.textContent).toBe("Agents negotiating...");
+    expect(button.textContent).toBe("Starting the agents…");
     fireEvent.click(button);
     saved.resolve(reply({ ...rome, status: "pending" }, 201));
 
@@ -131,9 +134,9 @@ describe("starting a trip", () => {
     fakeApi((c) => (c === "POST /api/trips" ? reply({ detail: "trip_quota_user" }, 429) : reply([])));
     render(<App />);
     fillForm();
-    click("Launch the agents →");
+    click("Let them argue");
     expect(await screen.findByText(/You've reached today's trip limit/)).toBeTruthy();
-    expect(screen.getByText<HTMLButtonElement>("Launch the agents →").disabled).toBe(false);
+    expect(screen.getByText<HTMLButtonElement>("Let them argue").disabled).toBe(false);
   });
 });
 
@@ -152,14 +155,12 @@ describe("a finished plan for a city that was not found on the map", () => {
 
   test("opens on the map around its stops", async () => {
     await open(withoutCity());
-    expect(screen.queryByText("No route was produced.")).toBeNull();
     expect(document.querySelector(".leaflet-container")).toBeTruthy();
     expect(onScreen()).toContain("Rome one");
   });
 
   test("opens as a list when no stop has coordinates either", async () => {
     await open(withoutCity({ itinerary: plan(item("Rome one", { lat: null, lon: null })) }));
-    expect(screen.queryByText("No route was produced.")).toBeNull();
     expect(onScreen()).toContain("Rome one");
   });
 });
@@ -181,23 +182,27 @@ test("a lost stream can be opened again from the message", async () => {
 
   FakeEventSource.refuse = false;
   const before = FakeEventSource.opened.length;
-  click("Try again");
+  fireEvent.click(screen.getAllByText("Try again")[0]);
   await waitFor(() => expect(FakeEventSource.opened).toHaveLength(before + 1));
   expect(screen.queryByText(/Connection lost/)).toBeNull();
   act(() => {
     FakeEventSource.opened[before].emit("status", { status: "done" });
     FakeEventSource.opened[before].emit("itinerary", rome.itinerary);
   });
-  expect(onScreen()).toContain("MISSION COMPLETE");
+  expect(screen.getByText("Open the trip")).toBeTruthy();
 });
 
-test("log out is there on a phone, only the email is hidden", async () => {
+test("on a phone everything of the top bar is in the menu", async () => {
+  media("narrow");
   signedIn();
   fakeApi(() => reply([]));
   render(<App />);
-  const hiddenOnPhone = (el: Element) => !!el.closest(".hidden");
-  expect(hiddenOnPhone(screen.getByText("a@b.c"))).toBe(true);
-  expect(hiddenOnPhone(screen.getByText("Log out"))).toBe(false);
+  expect(screen.queryByText("Log out")).toBeNull();
+  click("Menu");
+  const menu = screen.getByRole("navigation", { name: "Menu" });
+  for (const text of ["New trip", "My trips", "EN", "AZ", "a@b.c", "Log out"]) expect(menu.textContent).toContain(text);
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("navigation", { name: "Menu" })).toBeNull();
 });
 
 test("a network error is shown in the chosen language", async () => {
@@ -221,10 +226,10 @@ describe("shared link", () => {
   test("is read once, not again on every language change", async () => {
     const calls = fakeApi(() => reply(rome));
     render(<App />);
-    await screen.findByText("CONSENSUS STREAM");
-    click("AZ");
-    click("EN");
-    await screen.findByText("CONSENSUS STREAM");
+    await tripOpen();
+    fireEvent.click(screen.getByText("AZ"));
+    fireEvent.click(screen.getByText("EN"));
+    await tripOpen();
     expect(calls.filter((c) => c === "GET /api/trips/shared/abc")).toHaveLength(1);
   });
 
@@ -232,7 +237,7 @@ describe("shared link", () => {
     fakeApi(() => reply({ detail: "rate_limited" }, 429));
     render(<App />);
     expect(await screen.findByText(/Too many requests/)).toBeTruthy();
-    click("AZ");
+    fireEvent.click(screen.getByText("AZ"));
     expect(screen.getByText(/Həddindən çox sorğu/)).toBeTruthy();
   });
 });
@@ -250,8 +255,8 @@ describe("answers that arrive late", () => {
     render(<App />);
     click("My trips");
     fireEvent.click(await screen.findByText("Rome", { selector: "strong" }));
-    click("Paris");
-    await screen.findByText("CONSENSUS STREAM");
+    fireEvent.click(screen.getByText("Paris", { selector: "strong" }));
+    await tripOpen();
     await act(async () => slow.resolve(reply(rome)));
     expect(onScreen()).toContain("Paris");
     expect(onScreen()).not.toContain("Rome");
@@ -263,9 +268,9 @@ describe("answers that arrive late", () => {
     render(<App />);
     click("My trips");
     fireEvent.click(await screen.findByText("Rome", { selector: "strong" }));
-    click("Back to planner");
+    fireEvent.click(screen.getAllByRole("button", { name: "New trip" })[0]);
     await act(async () => slow.resolve(reply(rome)));
-    expect(onScreen()).toContain("Where are we going?");
+    expect(onScreen()).toContain("Where are you going?");
     // The hidden print view appears as soon as a trip is set, before the screen has changed
     expect(document.body.textContent).not.toContain("Rome one");
   });
@@ -324,8 +329,8 @@ describe("answers that arrive late", () => {
     fakeApi(() => (++n === 2 ? slow.promise : reply([]))); // the second one is "My trips"
     render(<App />);
     click("My trips");
-    click("Back to planner");
-    await screen.findByText("Where are we going?");
+    click("New trip");
+    await screen.findByText("Where are you going?");
     await act(async () => slow.resolve(answer()));
     expect(!!screen.queryByRole("alert")).toBe(shown);
   });

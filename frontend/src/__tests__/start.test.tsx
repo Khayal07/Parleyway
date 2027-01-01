@@ -1,19 +1,21 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import App from "../App";
-import TripForm from "../components/TripForm";
+import TripForm from "../components/home/TripForm";
+import { sampleMessages } from "../sample/sample";
 import { fakeApi, inDays, reply, signedIn, trip } from "./helpers";
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByText(name));
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const CITY = "Where are you going?";
 const field = (label: string | RegExp) => screen.getByLabelText<HTMLInputElement>(label);
 const type = (label: string | RegExp, value: string) => fireEvent.change(field(label), { target: { value } });
 
 describe("the trip form", () => {
   const onSubmit = vi.fn();
   const fill = (values: Record<string, string> = {}) => {
-    const all = { City: "Rome", Start: inDays(30), End: inDays(31), Budget: "500", ...values };
+    const all = { [CITY]: "Rome", Start: inDays(30), End: inDays(31), Budget: "500", ...values };
     for (const [label, value] of Object.entries(all)) type(label, value);
-    click("Launch the agents →");
+    click("Let them argue");
   };
   beforeEach(() => {
     onSubmit.mockClear();
@@ -37,10 +39,10 @@ describe("the trip form", () => {
 
   test("the first day is today where the user is, not in UTC", () => {
     vi.useFakeTimers({ now: new Date(2027, 2, 5, 0, 30) });
-    fireEvent.change(field("City"), { target: { value: "x" } });
+    fireEvent.change(field(CITY), { target: { value: "x" } });
     expect(field("Start").min).toBe("2027-03-05");
     vi.setSystemTime(new Date(2027, 2, 5, 23, 30));
-    fireEvent.change(field("City"), { target: { value: "xy" } });
+    fireEvent.change(field(CITY), { target: { value: "xy" } });
     expect(field("Start").min).toBe("2027-03-05");
   });
 
@@ -50,11 +52,11 @@ describe("the trip form", () => {
   });
 
   test("takes only as long a city as the server does", () => {
-    expect(field("City").maxLength).toBe(100);
+    expect(field(CITY).maxLength).toBe(100);
   });
 
   test("says when the name of a place is too long instead of cutting it", () => {
-    type(/Must-see/, "x".repeat(81));
+    type("Places you must see", "x".repeat(81));
     fill();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toBe("A place name can have up to 80 characters.");
@@ -65,13 +67,13 @@ test("a form error follows the language switch", () => {
   signedIn();
   fakeApi(() => reply([]));
   render(<App />);
-  type("City", "Rome");
+  type(CITY, "Rome");
   type("Start", inDays(30));
   type("End", inDays(40));
   type("Budget", "500");
-  click("Launch the agents →");
+  click("Let them argue");
   expect(screen.getByRole("alert").textContent).toBe("Trips up to 7 days are supported.");
-  click("AZ");
+  fireEvent.click(screen.getByText("AZ"));
   expect(screen.getByRole("alert").textContent).toBe("Maksimum 7 günlük səyahət dəstəklənir.");
 });
 
@@ -82,7 +84,7 @@ test("My trips writes Azerbaijani months in a browser that does not know them", 
   fakeApi(() => reply([trip("rome", "Rome", { start_date: "2027-01-09", end_date: "2027-08-11" })]));
   render(<App />);
   click("Səyahətlərim");
-  expect(await screen.findByText(/09 yan → 11 avq/)).toBeTruthy();
+  expect(await screen.findAllByText(/9 yan – 11 avq/)).toBeTruthy();
 });
 
 test("a trip that waits for its agents is not shown as being planned", async () => {
@@ -90,28 +92,47 @@ test("a trip that waits for its agents is not shown as being planned", async () 
   fakeApi(() => reply([trip("rome", "Rome", { status: "pending" })]));
   render(<App />);
   click("My trips");
-  expect(await screen.findByText("NOT STARTED")).toBeTruthy();
+  expect(await screen.findByText("Not started")).toBeTruthy();
 });
 
-test("the crew has the initials of its names in both languages", async () => {
-  signedIn();
-  localStorage.setItem("parleyway-lang", "az");
-  fakeApi(() => reply([]));
-  render(<App />);
-  const crew = screen.getByText("KOMANDA HAZIRDIR").parentElement!;
-  expect([...crew.querySelectorAll(".rounded-full")].map((c) => c.textContent)).toEqual(["Ma", "Bü", "Lo", "Pl"]);
+describe("My trips", () => {
+  const open = async (...trips: ReturnType<typeof trip>[]) => {
+    signedIn();
+    fakeApi(() => reply(trips));
+    render(<App />);
+    click("My trips");
+    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+  };
+  const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
+  const on = (city: string, from: number, to: number, extra = {}) =>
+    trip(city, city, { start_date: inDays(from), end_date: inDays(to), ...extra });
+
+  test("puts the next trip first, not the last one made", async () => {
+    await open(on("Later", 40, 42), on("Next", 5, 7), on("Past", -9, -7), on("Broken", 1, 2, { status: "failed" }));
+    expect(heading()).toBe("Next");
+    expect(screen.getByText(/^In [456] days$/)).toBeTruthy();
+    expect(screen.getAllByRole("listitem").map((li) => li.querySelector("strong")!.textContent)).toEqual(["Later", "Next", "Past", "Broken"]);
+  });
+
+  test("says when the trip is under way", async () => {
+    await open(on("Now", -1, 2));
+    expect(screen.getByText("You are there now")).toBeTruthy();
+  });
+
+  test("leads to the form when there is none yet", async () => {
+    await open();
+    expect(screen.getByText("No trips yet")).toBeTruthy();
+    click("Plan a trip");
+    expect(screen.getByLabelText(CITY)).toBeTruthy();
+  });
 });
 
-test("on a phone the header is two rows with buttons big enough for a finger", async () => {
+test("the last trips are one click away from the form", async () => {
   signedIn();
-  window.history.replaceState({}, "", "/?trip=rome");
-  fakeApi(() => reply(trip("rome", "Rome")));
+  fakeApi((c) => (c === "GET /api/trips" ? reply([trip("rome", "Rome")]) : reply(trip("rome", "Rome"))));
   render(<App />);
-  const actions = (await screen.findByText("New trip")).parentElement!;
-  const buttons = [...actions.querySelectorAll("button")];
-  expect(buttons.map((b) => b.textContent)).toEqual(["My trips", "New trip", "Log out"]);
-  expect(actions.className).toContain("max-sm:w-full"); // a row of its own; the language switch is above
-  for (const b of [...buttons, screen.getByText("AZ")]) expect(b.className).toContain("max-sm:min-h-10");
+  fireEvent.click(await screen.findByRole("button", { name: "Rome" }));
+  await waitFor(() => expect(window.location.search).toBe("?trip=rome"));
 });
 
 describe("the sign-in dialog", () => {
@@ -119,8 +140,8 @@ describe("the sign-in dialog", () => {
   beforeEach(() => {
     fakeApi(() => reply({ detail: "invalid_credentials" }, 401));
     render(<App />);
-    screen.getByText("Sign in").focus();
-    click("Sign in");
+    screen.getByText("Log in").focus();
+    click("Log in");
   });
 
   test("keeps the focus inside while it is open and returns it afterwards", async () => {
@@ -129,13 +150,13 @@ describe("the sign-in dialog", () => {
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(page().hasAttribute("inert")).toBe(false);
-    await waitFor(() => expect(document.activeElement!.textContent).toBe("Sign in"));
+    await waitFor(() => expect(document.activeElement!.textContent).toBe("Log in"));
   });
 
   test("reads errors out, and forgets them when the other form is chosen", async () => {
     type("Email", "a@b.c");
     type("Password", "12345678");
-    click("Log in");
+    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
     expect((await screen.findByRole("alert")).textContent).toBe("Wrong email or password.");
     click("No account? Sign up");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -143,40 +164,51 @@ describe("the sign-in dialog", () => {
 });
 
 describe("the sample on the landing page", () => {
-  let enter: () => void;
   beforeEach(() => {
-    vi.useFakeTimers();
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        on = true;
-        constructor(seen: (entries: { isIntersecting: boolean }[]) => void) {
-          enter = () => this.on && seen([{ isIntersecting: true }]);
-        }
-        observe() {}
-        disconnect() {
-          this.on = false;
-        }
-      },
-    );
-    Element.prototype.scrollIntoView = () => {};
     fakeApi(() => undefined);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  const sum = () => document.querySelector(".card .sum")!.textContent;
+
+  test("turns from the first idea into the agreed plan once, unless the visitor chooses", () => {
     render(<App />);
+    expect(sum()).toContain("587 EUR");
+    expect(sum()).toContain("87 EUR over budget");
+    act(() => void vi.advanceTimersByTime(6000));
+    expect(sum()).toContain("471 EUR");
+    expect(sum()).toContain("29 EUR left of 500");
+    click("First idea");
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(sum()).toContain("587 EUR");
   });
-  const count = () => screen.getByText(/\/ 6 messages/).textContent;
 
-  test("does not start over when it scrolls into view after the button", () => {
-    click(/Watch a sample negotiation/);
-    act(() => void vi.advanceTimersByTime(2000));
-    expect(count()).toBe("2 / 6 messages");
-    act(() => enter());
-    expect(count()).toBe("2 / 6 messages");
+  test("plays the whole run, can be stopped, and back leads to the landing page", async () => {
+    render(<App />);
+    click("Watch them argue");
+    expect(window.location.search).toBe("?sample");
+    await waitFor(() => expect(screen.getByRole("log").children).toHaveLength(1));
+    act(() => void vi.advanceTimersByTime(700));
+    const shown = () => screen.getByRole("log").children.length;
+    expect(shown()).toBeGreaterThan(1);
+    click("Pause");
+    const before = shown();
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(shown()).toBe(before);
+    click("Skip to the result");
+    click("Open the trip");
+    expect(screen.getByRole("button", { name: "Ayasofya" })).toBeTruthy();
+    expect(screen.queryByText("Spend less")).toBeNull(); // nobody's trip to change
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.getByText("Plan a trip")).toBeTruthy());
   });
 
-  test("a screen reader hears only the messages that are there", () => {
-    act(() => enter());
-    act(() => void vi.advanceTimersByTime(2000));
-    const rows = [...document.querySelectorAll("#negotiation li")];
-    expect(rows.map((r) => r.getAttribute("aria-hidden"))).toEqual(["false", "false", "true", "true", "true", "true"]);
+  test("speaks Azerbaijani too", () => {
+    for (const [n, m] of sampleMessages("az").entries()) {
+      const en = sampleMessages("en")[n];
+      expect(m.content).not.toBe(en.content);
+      // the same numbers in both
+      if (m.role === "objection") for (const sum of ["500.00", "87.00"]) expect(m.content).toContain(sum);
+      expect(m.payload).toEqual(en.payload);
+    }
   });
 });

@@ -1,0 +1,565 @@
+{
+ "trip": {
+  "city": "Istanbul",
+  "start_date": "2027-01-06",
+  "end_date": "2027-01-08",
+  "budget": 500,
+  "currency": "EUR",
+  "travelers": 2,
+  "interests": [
+   "history",
+   "food",
+   "shopping"
+  ],
+  "must_visit": [
+   "Ayasofya"
+  ],
+  "arrival_time": "11:20",
+  "departure_time": "21:45",
+  "pace": "normal",
+  "id": "sample",
+  "status": "done",
+  "avoid": [],
+  "language": "en"
+ },
+ "messages": [
+  {
+   "agent": "system",
+   "round": 0,
+   "role": "info",
+   "content": "Preparing a 3-day plan for Istanbul — 4 agents are starting.",
+   "payload": {
+    "lat": 41.006381,
+    "lon": 28.9758715
+   },
+   "id": 1
+  },
+  {
+   "agent": "system",
+   "round": 0,
+   "role": "info",
+   "content": "Found 24 verified real places near Istanbul (Geoapify) — agents will prefer them.",
+   "id": 2
+  },
+  {
+   "agent": "system",
+   "round": 0,
+   "role": "info",
+   "content": "Weather forecast for Istanbul: Day 1: 13°/9°, Day 2: 9°/6°, Day 3: 10°/6° (Open-Meteo).",
+   "id": 3
+  },
+  {
+   "agent": "interest",
+   "round": 0,
+   "role": "proposal",
+   "content": "Day 1 includes Ayasofya and Sultan’s Inn, both centrally located in Sultanahmet with rich history and authentic food. Day 3 combines shopping at Kapalı Çarşı and a final meal at Seyhmuz Kebap before heading to the airport.",
+   "payload": {
+    "days": [
+     {
+      "day": 1,
+      "items": [
+       {
+        "name": "Ayasofya",
+        "category": "history",
+        "est_cost": 13.0,
+        "duration_min": 120,
+        "lat": 41.0085046,
+        "lon": 28.9800112
+       },
+       {
+        "name": "Sultan’s Inn",
+        "category": "food",
+        "est_cost": 20.0,
+        "duration_min": 90,
+        "lat": 41.0031733,
+        "lon": 28.9745331
+       }
+      ]
+     },
+     {
+      "day": 2,
+      "items": [
+       {
+        "name": "Topkapı Sarayı",
+        "category": "history",
+        "est_cost": 18.0,
+        "duration_min": 150,
+        "lat": 41.0129795,
+        "lon": 28.9840659
+       },
+       {
+        "name": "Mivan",
+        "category": "food",
+        "est_cost": 15.0,
+        "duration_min": 60,
+        "lat": 41.0062707,
+        "lon": 28.9694298
+       },
+       {
+        "name": "Galata Kulesi",
+        "category": "history",
+        "est_cost": 10.0,
+        "duration_min": 60,
+        "lat": 41.0256406,
+        "lon": 28.9742134
+       },
+       {
+        "name": "Mugs&Co",
+        "category": "food",
+        "est_cost": 18.0,
+        "duration_min": 60,
+        "lat": 41.0055621,
+        "lon": 28.9736802
+       }
+      ]
+     },
+     {
+      "day": 3,
+      "items": [
+       {
+        "name": "Kapalı Çarşı",
+        "category": "shopping",
+        "est_cost": 0.0,
+        "duration_min": 120,
+        "lat": 41.0109541,
+        "lon": 28.9680224
+       },
+       {
+        "name": "Seyhmuz Kebap",
+        "category": "food",
+        "est_cost": 25.0,
+        "duration_min": 60,
+        "lat": 41.0088964,
+        "lon": 28.9696383
+       }
+      ]
+     }
+    ]
+   },
+   "id": 4
+  },
+  {
+   "agent": "system",
+   "round": 0,
+   "role": "info",
+   "content": "Locating places on the map (OpenStreetMap)...",
+   "id": 5
+  },
+  {
+   "agent": "system",
+   "round": 0,
+   "role": "info",
+   "content": "Where you stay: Edibe Sultan Hotel, 2 night(s) 2027-01-06 → 2027-01-08. Airport: İstanbul Havalimanı, 36.2 km from the centre — transfers are estimates.",
+   "payload": {
+    "stays": [
+     {
+      "name": "Edibe Sultan Hotel",
+      "lat": 41.0091198,
+      "lon": 28.9745567,
+      "from_day": 1,
+      "to_day": 3,
+      "nights": 2,
+      "check_in": "2027-01-06",
+      "check_out": "2027-01-08",
+      "nightly_est": 80.0,
+      "total": 160.0
+     }
+    ],
+    "airport": {
+     "name": "İstanbul Havalimanı",
+     "lat": 41.2748684,
+     "lon": 28.7322749,
+     "km_to_center": 36.2
+    }
+   },
+   "id": 6
+  },
+  {
+   "agent": "budget",
+   "round": 1,
+   "role": "objection",
+   "content": "The proposed itinerary exceeds the 500.00 EUR budget by 87.00 EUR. Please replace Seyhmuz Kebap (25.00 EUR/person), Sultan's Inn (20.00 EUR/person), Topkapı Sarayı (18.00 EUR/person), and Mugs&Co (18.00 EUR/person) with alternatives costing no more than 10.00 EUR, 8.00 EUR, 7.00 EUR, and 7.00 EUR per person, respectively.",
+   "payload": {
+    "objections": [
+     {
+      "day": 3,
+      "name": "Seyhmuz Kebap",
+      "target": 10
+     },
+     {
+      "day": 1,
+      "name": "Sultan’s Inn",
+      "target": 8
+     },
+     {
+      "day": 2,
+      "name": "Topkapı Sarayı",
+      "target": 7
+     },
+     {
+      "day": 2,
+      "name": "Mugs&Co",
+      "target": 7
+     }
+    ],
+    "total": 587.0
+   },
+   "id": 7
+  },
+  {
+   "agent": "logistics",
+   "round": 1,
+   "role": "approval",
+   "content": "Logistics check: every day fits a realistic schedule (day 1: ~5.0h, day 2: ~6.9h, day 3: ~4.4h). Approved.",
+   "id": 8
+  },
+  {
+   "agent": "interest",
+   "round": 1,
+   "role": "revision",
+   "content": "Here are budget-friendly replacements for the objected places, keeping each on the same day and matching the original interest type.",
+   "payload": {
+    "days": [
+     {
+      "day": 1,
+      "items": [
+       {
+        "name": "Ayasofya",
+        "category": "history",
+        "est_cost": 13.0,
+        "duration_min": 120,
+        "lat": 41.0085046,
+        "lon": 28.9800112,
+        "wiki": "tr:Ayasofya"
+       },
+       {
+        "name": "Sedef Büfe",
+        "category": "food",
+        "est_cost": 7.0,
+        "duration_min": 60,
+        "lat": 41.0081261,
+        "lon": 28.9738254
+       }
+      ]
+     },
+     {
+      "day": 2,
+      "items": [
+       {
+        "name": "Sultanahmet Camii",
+        "category": "history",
+        "est_cost": 0.0,
+        "duration_min": 60,
+        "lat": 41.0053843,
+        "lon": 28.9768534
+       },
+       {
+        "name": "Mivan",
+        "category": "food",
+        "est_cost": 15.0,
+        "duration_min": 60,
+        "lat": 41.0062707,
+        "lon": 28.9694298
+       },
+       {
+        "name": "Galata Kulesi",
+        "category": "history",
+        "est_cost": 10.0,
+        "duration_min": 60,
+        "lat": 41.0256406,
+        "lon": 28.9742134,
+        "wiki": "tr:Galata Kulesi"
+       },
+       {
+        "name": "Old Ottoman Cafe & Restaurant",
+        "category": "food",
+        "est_cost": 7.0,
+        "duration_min": 60,
+        "lat": 41.0107281,
+        "lon": 28.9754109
+       }
+      ]
+     },
+     {
+      "day": 3,
+      "items": [
+       {
+        "name": "Kapalı Çarşı",
+        "category": "shopping",
+        "est_cost": 0.0,
+        "duration_min": 120,
+        "lat": 41.0109541,
+        "lon": 28.9680224,
+        "wiki": "tr:Kapalıçarşı"
+       },
+       {
+        "name": "Mivan",
+        "category": "food",
+        "est_cost": 9.0,
+        "duration_min": 60,
+        "lat": 41.0062707,
+        "lon": 28.9694298
+       }
+      ]
+     }
+    ]
+   },
+   "id": 9
+  },
+  {
+   "agent": "budget",
+   "round": 2,
+   "role": "approval",
+   "content": "Budget check: total cost ~471.0 EUR, budget 500.0 EUR — within budget, approved. (incl. hotels est. 160.0 EUR and transfers est. 189.0 EUR)",
+   "id": 10,
+   "payload": {
+    "total": 471.0
+   }
+  },
+  {
+   "agent": "logistics",
+   "round": 2,
+   "role": "approval",
+   "content": "Logistics check: every day fits a realistic schedule (day 1: ~4.3h, day 2: ~5.1h, day 3: ~4.5h). Approved.",
+   "id": 11
+  },
+  {
+   "agent": "planner",
+   "round": 99,
+   "role": "final",
+   "content": "Here is your optimized Istanbul itinerary designed to fit your budget perfectly:\n\nOver three days, you will explore the city's most iconic landmarks and vibrant markets. Start with the architectural marvels of the historic peninsula, enjoy authentic local bites at beloved cafes, and lose yourself in the sensory experience of the Grand Bazaar. This plan balances must-see sights with affordable dining, ensuring a memorable trip without exceeding your budget.",
+   "id": 12
+  }
+ ],
+ "itinerary": {
+  "days": [
+   {
+    "day": 1,
+    "date": "2027-01-06",
+    "items": [
+     {
+      "name": "Ayasofya",
+      "category": "history",
+      "est_cost": 13.0,
+      "duration_min": 120,
+      "lat": 41.0085046,
+      "lon": 28.9800112,
+      "wiki": "tr:Ayasofya",
+      "start_time": "13:45"
+     },
+     {
+      "name": "Sedef Büfe",
+      "category": "food",
+      "est_cost": 7.0,
+      "duration_min": 60,
+      "lat": 41.0081261,
+      "lon": 28.9738254,
+      "start_time": "16:13"
+     }
+    ],
+    "weather": {
+     "code": 61,
+     "t_max": 13,
+     "t_min": 9,
+     "precip": 75
+    },
+    "base": 0,
+    "events": [
+     {
+      "kind": "arrival",
+      "at": "start",
+      "time": "11:20",
+      "from": "İstanbul Havalimanı",
+      "from_type": "airport",
+      "to": "Edibe Sultan Hotel",
+      "to_type": "hotel",
+      "km": 35.8,
+      "minutes": 63,
+      "cost_est": 94.5
+     },
+     {
+      "kind": "bag_drop",
+      "at": "start",
+      "time": "13:08",
+      "place": "Edibe Sultan Hotel"
+     }
+    ]
+   },
+   {
+    "day": 2,
+    "date": "2027-01-07",
+    "items": [
+     {
+      "name": "Sultanahmet Camii",
+      "category": "history",
+      "est_cost": 0.0,
+      "duration_min": 60,
+      "lat": 41.0053843,
+      "lon": 28.9768534,
+      "wiki": "en:Blue Mosque, Istanbul",
+      "start_time": "09:37"
+     },
+     {
+      "name": "Mivan",
+      "category": "food",
+      "est_cost": 15.0,
+      "duration_min": 60,
+      "lat": 41.0062707,
+      "lon": 28.9694298,
+      "start_time": "11:06"
+     },
+     {
+      "name": "Galata Kulesi",
+      "category": "history",
+      "est_cost": 10.0,
+      "duration_min": 60,
+      "lat": 41.0256406,
+      "lon": 28.9742134,
+      "wiki": "tr:Galata Kulesi",
+      "start_time": "12:46"
+     },
+     {
+      "name": "Old Ottoman Cafe & Restaurant",
+      "category": "food",
+      "est_cost": 7.0,
+      "duration_min": 60,
+      "lat": 41.0107281,
+      "lon": 28.9754109,
+      "start_time": "14:31"
+     }
+    ],
+    "weather": {
+     "code": 63,
+     "t_max": 9,
+     "t_min": 6,
+     "precip": 80
+    },
+    "base": 0,
+    "events": []
+   },
+   {
+    "day": 3,
+    "date": "2027-01-08",
+    "items": [
+     {
+      "name": "Kapalı Çarşı",
+      "category": "shopping",
+      "est_cost": 0.0,
+      "duration_min": 120,
+      "lat": 41.0109541,
+      "lon": 28.9680224,
+      "wiki": "tr:Kapalıçarşı",
+      "start_time": "09:59"
+     },
+     {
+      "name": "Mivan",
+      "category": "food",
+      "est_cost": 9.0,
+      "duration_min": 60,
+      "lat": 41.0062707,
+      "lon": 28.9694298,
+      "start_time": "12:27"
+     }
+    ],
+    "weather": {
+     "code": 61,
+     "t_max": 10,
+     "t_min": 6,
+     "precip": 64
+    },
+    "base": 0,
+    "events": [
+     {
+      "kind": "check_out",
+      "at": "start",
+      "time": "09:30",
+      "place": "Edibe Sultan Hotel",
+      "bags_stored": true
+     },
+     {
+      "kind": "bag_pickup",
+      "at": "end",
+      "time": "17:57",
+      "place": "Edibe Sultan Hotel"
+     },
+     {
+      "kind": "departure",
+      "at": "end",
+      "time": "18:12",
+      "flight": "21:45",
+      "from": "Edibe Sultan Hotel",
+      "from_type": "hotel",
+      "to": "İstanbul Havalimanı",
+      "to_type": "airport",
+      "km": 35.8,
+      "minutes": 63,
+      "cost_est": 94.5,
+      "airport_by": "19:15"
+     }
+    ]
+   }
+  ],
+  "total_cost": 471.0,
+  "lodging": {
+   "v": 2,
+   "rooms": 1,
+   "stays": [
+    {
+     "name": "Edibe Sultan Hotel",
+     "lat": 41.0091198,
+     "lon": 28.9745567,
+     "from_day": 1,
+     "to_day": 3,
+     "nights": 2,
+     "check_in": "2027-01-06",
+     "check_out": "2027-01-08",
+     "nightly_est": 80.0,
+     "total": 160.0
+    }
+   ],
+   "airport": {
+    "name": "İstanbul Havalimanı",
+    "lat": 41.2748684,
+    "lon": 28.7322749,
+    "km_to_center": 36.2
+   },
+   "transfers": [
+    {
+     "kind": "arrival",
+     "day": 1,
+     "from": "İstanbul Havalimanı",
+     "from_type": "airport",
+     "to": "Edibe Sultan Hotel",
+     "to_type": "hotel",
+     "km": 35.8,
+     "minutes": 63,
+     "cost_est": 94.5
+    },
+    {
+     "kind": "departure",
+     "day": 3,
+     "from": "Edibe Sultan Hotel",
+     "from_type": "hotel",
+     "to": "İstanbul Havalimanı",
+     "to_type": "airport",
+     "km": 35.8,
+     "minutes": 63,
+     "cost_est": 94.5
+    }
+   ],
+   "center": {
+    "lat": 41.006381,
+    "lon": 28.9758715
+   },
+   "arrival": "11:20",
+   "departure": "21:45",
+   "assumed": {
+    "arrival": false,
+    "departure": false
+   },
+   "stays_total": 160.0,
+   "transfers_total": 189.0,
+   "total": 349.0
+  }
+ }
+}
