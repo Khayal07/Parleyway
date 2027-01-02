@@ -24,3 +24,8 @@ export function weatherText({ t_max, t_min, precip }: Weather, t: Translation): 
     .filter(Boolean)
     .join(", ");
 }
+
+/** The weather of a day and when its sun sets, whichever of the two the plan has. */
+export function skyText({ weather, sunset }: Pick<ItineraryDay, "weather" | "sunset">, t: Translation): string {
+  return [weather && weatherText(weather, t), sunset && fill(t.sunset, { time: sunset })].filter(Boolean).join(", ");
+}

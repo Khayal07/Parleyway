@@ -37,6 +37,16 @@ test("an objection marks its place until a new plan answers it", () => {
   expect(after(4).stops.map((s) => [s.name, s.refused])).toEqual([["Park", false], ["Forum", false]]);
 });
 
+test("a refused hotel is marked on the map and listed with the price of a night", () => {
+  const objection = { day: 1, name: "Grand Hotel", hotel: true, cost: 220, target: 130 };
+  const refused = [...talk.slice(0, 2), message(3, { agent: "budget", role: "objection", payload: { objections: [objection], total: 665 } })];
+  const now = renderHook(() => useTalk(refused, null)).result.current;
+  expect(now.hotelRefused).toBe(true);
+  expect(now.cuts.get(3)).toEqual([{ name: "Grand Hotel", cost: 220, target: 130 }]);
+  expect(now.stops.some((s) => s.refused)).toBe(false);
+  expect(after(4).hotelRefused).toBe(false);
+});
+
 test("a broken payload is not an error", () => {
   const odd = [message(1, { agent: "interest", role: "proposal", payload: { days: "soon", objections: 3, stays: {} } as never })];
   expect(renderHook(() => useTalk(odd, null)).result.current.stops).toEqual([]);

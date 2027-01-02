@@ -20,7 +20,7 @@ import { stopPlace, type DayPage, type Moment, type Row } from "../../lib/dayboo
 import { fill } from "../../lib/lodging";
 import { shortDate } from "../../lib/tripSummary";
 import type { Itinerary, ItineraryDay } from "../../types";
-import { weatherIcon, weatherText } from "../../weather";
+import { skyText, weatherIcon } from "../../weather";
 import Icon from "../Icon";
 import StopRow, { parseStopId, RowText, stopId } from "./StopRow";
 
@@ -192,7 +192,7 @@ function Day({ page, info, titled, children }: { page: DayPage; info: ItineraryD
   const empty = info.items.length === 0;
   // A stop is dropped on another stop; a day without stops takes it as a whole
   const { setNodeRef, isOver } = useDroppable({ id: stopId(page.day), disabled: !empty });
-  const weather = info.weather && weatherText(info.weather, t);
+  const sky = skyText(info, t);
   return (
     <section ref={setNodeRef} className={`day ${isOver ? "is-over" : ""}`}>
       {titled && (
@@ -200,9 +200,9 @@ function Day({ page, info, titled, children }: { page: DayPage; info: ItineraryD
           {t.day} {page.day} <span>{shortDate(page.date, t)}</span>
         </h3>
       )}
-      {weather && (
+      {sky && (
         <p className="sky-note">
-          <Icon name={weatherIcon(info.weather!)} /> {weather}
+          <Icon name={info.weather ? weatherIcon(info.weather) : "moon"} /> {sky}
         </p>
       )}
       {info.warning && (

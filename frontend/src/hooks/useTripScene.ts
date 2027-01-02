@@ -17,7 +17,7 @@ const viewOf = (points: LatLon[], city: LatLon): SceneView =>
   points.length > 0 ? { kind: "all", points } : { kind: "city", at: city };
 
 /** While they argue: the height of a column is the price of the place for one person. */
-export function useTalkScene({ stops, hotel }: Talk, city: LatLon | null, currency: string, t: Translation): Picture {
+export function useTalkScene({ stops, hotel, hotelRefused }: Talk, city: LatLon | null, currency: string, t: Translation): Picture {
   return useMemo(() => {
     const dearest = Math.max(1, ...stops.map((s) => s.cost));
     const places = stops.map(
@@ -35,7 +35,7 @@ export function useTalkScene({ stops, hotel }: Talk, city: LatLon | null, curren
             : [`${money(s.cost)} ${currency}`, s.target != null ? fill(t.atMost, { n: money(s.target) }) : undefined],
       }),
     );
-    if (hotel) places.push({ id: "hotel-0", at: hotel, name: t.lodgingUi.hotelUnknown, kind: "hotel", state: "normal", height: 0.1 });
+    if (hotel) places.push({ id: "hotel-0", at: hotel, name: t.lodgingUi.hotelUnknown, kind: "hotel", state: hotelRefused ? "refused" : "normal", height: 0.1 });
 
     const legs: SceneLeg[] = [];
     for (const day of new Set(stops.map((s) => s.day))) {
@@ -53,7 +53,7 @@ export function useTalkScene({ stops, hotel }: Talk, city: LatLon | null, curren
       });
     }
     return { places, legs, view: viewOf(stops.map((s) => s.at), city ?? [0, 0]) };
-  }, [stops, hotel, city, currency, t]);
+  }, [stops, hotel, hotelRefused, city, currency, t]);
 }
 
 interface PlanInput {

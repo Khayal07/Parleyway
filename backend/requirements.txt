@@ -9,3 +9,5 @@ httpx==0.29.0
 pyjwt==2.15.1
 bcrypt==5.0.0
 email-validator==2.4.0
+# Time zones for the sunset; slim images and Windows have none of their own
+tzdata==2026.6

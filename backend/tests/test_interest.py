@@ -122,7 +122,7 @@ async def test_missing_say_gets_the_default_text(monkeypatch, say):
         return {"say": say, "days": [{"day": 1, "items": [{"name": "Colosseum"}]}]}, None
 
     monkeypatch.setattr(interest, "ask_json", fake_ask_json)
-    text, *_ = await interest.propose(make_trip(), 1)
+    text = (await interest.propose(make_trip(), 1)).say
     assert text == prompts.msg("en", "say_propose_default")
 
 
@@ -132,7 +132,7 @@ async def revise_with(monkeypatch, replacements, items, objections, **trip_field
 
     monkeypatch.setattr(interest, "ask_json", fake_ask_json)
     days = [{"day": n, "items": day} for n, day in enumerate(items, start=1)]
-    _, new_days, _ = await interest.revise(make_trip(**trip_fields), days, objections)
+    new_days = (await interest.revise(make_trip(**trip_fields), days, objections)).days
     return [[i["name"] for i in d["items"]] for d in new_days]
 
 
@@ -158,6 +158,21 @@ async def test_replacement_finds_its_stop_when_the_day_is_wrong(monkeypatch):
     assert names == [["Street food", "Park"], ["Museum"]]
 
 
+async def test_revision_is_told_what_is_already_in_the_plan(monkeypatch):
+    seen = {}
+
+    async def fake_ask_json(system, user, max_tokens, temperature=0.7):
+        seen["user"] = user
+        return {"say": "ok", "replacements": []}, None
+
+    monkeypatch.setattr(interest, "ask_json", fake_ask_json)
+    days = [{"day": 1, "items": [make_item(name="Opera", est_cost=90), make_item(name="Pantheon")]}]
+    pois = {"history": [{"name": "Pantheon", "lat": 1, "lon": 1}, {"name": "Forum", "lat": 1, "lon": 1}]}
+    await interest.revise(make_trip(), days, [{"day": 1, "name": "Opera", "reason": "too expensive"}], pois)
+    assert "do NOT suggest these: Opera; Pantheon." in seen["user"]
+    assert "history: Forum\n" in seen["user"]
+
+
 def test_parse_hotel_nightly():
     assert interest._parse_hotel_nightly(85.5) == 85.5
     assert interest._parse_hotel_nightly("120") == 120.0
@@ -177,10 +192,10 @@ async def test_propose_returns_hotel_estimate(monkeypatch):
         }, None
 
     monkeypatch.setattr(interest, "ask_json", fake_ask_json)
-    say, days, hotel_nightly, taxi_per_km, _ = await interest.propose(make_trip(), 1)
-    assert hotel_nightly == 95.0
-    assert taxi_per_km == 1.8
-    assert days[0]["items"][0]["name"] == "Colosseum"
+    offer = await interest.propose(make_trip(), 1)
+    assert offer.nightly == 95.0
+    assert offer.taxi_per_km == 1.8
+    assert offer.days[0]["items"][0]["name"] == "Colosseum"
 
 
 async def test_propose_passes_flight_times_to_the_prompt(monkeypatch):
@@ -192,10 +207,10 @@ async def test_propose_passes_flight_times_to_the_prompt(monkeypatch):
 
     monkeypatch.setattr(interest, "ask_json", fake_ask_json)
     text = prompts.arrival_block(2, "10:00", "20:00")
-    *_, taxi, _ = await interest.propose(make_trip(), 1, arrival_text=text)
+    offer = await interest.propose(make_trip(), 1, arrival_text=text)
     assert text in seen["user"]
     assert "taxi_per_km_est" in seen["user"]
-    assert taxi is None
+    assert offer.taxi_per_km is None
 
 
 def test_parse_taxi_per_km():
@@ -216,7 +231,7 @@ async def test_revise_replaces_objected_item(monkeypatch):
         }, None
 
     monkeypatch.setattr(interest, "ask_json", fake_ask_json)
-    say, new_days, _ = await interest.revise(make_trip(), days, objections)
+    new_days = (await interest.revise(make_trip(), days, objections)).days
     assert new_days[0]["items"][0]["name"] == "Cheap"
     # orijinal siyahı dəyişməz qalır
     assert days[0]["items"][0]["name"] == "Expensive"
@@ -234,7 +249,7 @@ async def test_revise_fallback_match_by_objection_name(monkeypatch):
         }, None
 
     monkeypatch.setattr(interest, "ask_json", fake_ask_json)
-    _, new_days, _ = await interest.revise(make_trip(), days, objections)
+    new_days = (await interest.revise(make_trip(), days, objections)).days
     assert new_days[0]["items"][0]["name"] == "Cheap"
 
 
@@ -249,7 +264,7 @@ async def test_revise_prevents_same_day_duplicate(monkeypatch):
         }, None
 
     monkeypatch.setattr(interest, "ask_json", fake_ask_json)
-    _, new_days, _ = await interest.revise(make_trip(), days, objections)
+    new_days = (await interest.revise(make_trip(), days, objections)).days
     # dublikat yaranmır — "Expensive" yerində qalır
     names = [i["name"] for i in new_days[0]["items"]]
     assert names.count("Pantheon") == 1

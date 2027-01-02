@@ -193,6 +193,19 @@ test("a plan that costs exactly the budget is not called over it", async () => {
   expect(money).not.toContain(".");
 });
 
+test.each([
+  ["en", 400, "This trip needs at least about 560 EUR."],
+  ["az", 400, "Bu səfərə ən azı təxminən 560 EUR lazımdır."],
+  ["en", 900, null], // places were taken out since, and the plan fits
+])("a plan over budget names the smallest one that works (%s, %d)", async (language, budget, text) => {
+  localStorage.setItem("parleyway-lang", language);
+  const lodging = { v: 2, stays: [], transfers: [], stays_total: 400, transfers_total: 100, total: 500, min_budget: 560 } as unknown as LodgingV2;
+  await open(trip("rome", "Rome", { budget, currency: "EUR", itinerary: { ...plan(item("Forum")), lodging } }));
+  const money = document.querySelector(".money")!.textContent!;
+  if (text) expect(money).toContain(text);
+  else expect(money).not.toContain("560");
+});
+
 test("the comparison closes with Esc and gives the focus back", async () => {
   await open(trip("rome", "Rome"));
   click("Spend less");

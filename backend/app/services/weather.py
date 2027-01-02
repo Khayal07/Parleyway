@@ -13,6 +13,7 @@ FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 HORIZON_DAYS = 15  # bugün + 15 = Open-Meteo-nun 16 günlük limiti
 
 _cache = KVCache("weather")
+_zones = KVCache("zone")
 
 
 async def get_daily(
@@ -36,6 +37,26 @@ async def get_daily(
         return [None] * num_days
     # Üfüqə görə kəsilmiş quyruq günləri None ilə doldurulur
     return cached + [None] * (num_days - len(cached))
+
+
+async def get_zone(lat: float, lon: float) -> str | None:
+    """The time zone of a place ("Europe/Rome"), or None when Open-Meteo does not answer."""
+    key = f"{round(lat, 1)}:{round(lon, 1)}"
+    cached = await _zones.get(key)
+    if cached is not MISS:
+        return cached
+    params = {"latitude": lat, "longitude": lon, "daily": "weather_code", "forecast_days": 1, "timezone": "auto"}
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.get(FORECAST_URL, params=params)
+        zone = resp.json().get("timezone") if resp.status_code == 200 else None
+    except (httpx.HTTPError, ValueError) as e:
+        logger.warning("Saat qurşağı xətası: %r", e)
+        return None
+    if not isinstance(zone, str) or "/" not in zone:
+        return None
+    await _zones.set(key, zone)
+    return zone
 
 
 async def _fetch(lat: float, lon: float, start: date, end: date) -> list[dict | None] | None:

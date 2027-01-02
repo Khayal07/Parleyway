@@ -52,7 +52,7 @@ MapLibre GL with OpenFreeMap vector tiles (no key), and a layer of our own that 
 
 - It works for any place. Where the map data has no houses or no heights, the streets, water and parks still carry the picture.
 - The thread follows the streets of the map where it can; otherwise it is a straight dashed line. Airport transfers are dashed.
-- **Columns** are the stops. While the agents argue, the height is the price per person, and a striped part is what is over the limit. In the plan the chosen stop is tall, the others are low, other days are faint. The hotel is white.
+- **Columns** are the stops. While the agents argue, the height is the price per person, and a striped part is what is over the limit. In the plan the chosen stop is tall, the others are low, other days are faint. The hotel is white. The evening stop is a column like the others: choosing it turns the city to night, because the light follows the clock. In the list it has a small moon.
 - **Labels** never cover a panel, a big word (`data-avoid`), another label or another column. One that finds no place is left out; the list beside the map has every stop.
 - The credit is one line of 11px at the bottom left, always visible.
 

@@ -231,8 +231,11 @@ async def update_itinerary(
 
     itinerary = trip.itinerary
     new_days = _apply_edit(itinerary.days, data.days)
-    weather = [d.get("weather") for d in sorted(itinerary.days, key=lambda d: d["day"])]
-    schedule, total_cost = planner.build_schedule(trip, new_days, weather=weather, lodging=itinerary.lodging)
+    stored = sorted(itinerary.days, key=lambda d: d["day"])
+    schedule, total_cost = planner.build_schedule(
+        trip, new_days, weather=[d.get("weather") for d in stored], lodging=itinerary.lodging,
+        sunsets=[d.get("sunset") for d in stored],
+    )
     itinerary.days = schedule
     itinerary.total_cost = total_cost
     await session.commit()

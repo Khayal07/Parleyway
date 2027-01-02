@@ -137,6 +137,10 @@ function eventRow(e: DayEvent, id: string, hotel: string, city: string, t: Trans
       return [row(s.bagPickup, place, 15)];
     case "hotel_change":
       return [row(s.hotelChange, fill(s.hotelChangeNote, { to, min: ride }), ride)];
+    case "free_time": {
+      const until = e.until ?? e.time;
+      return [row(t.freeTime, fill(s.freeTimeNote, { place, until }), Math.max(1, minutes(until) - start))];
+    }
     case "departure": {
       if (!e.to_type) return [row(s.departureNoAirport, "", ride)];
       const leave = row(s.departure, fill(s.departureNote, { min: ride, by: e.airport_by ?? "—" }), ride);
@@ -152,7 +156,7 @@ function eventRow(e: DayEvent, id: string, hotel: string, city: string, t: Trans
   }
 }
 
-/** From one place to the next, and back to the hotel at the end of the day. */
+/** From one place to the next, back to the hotel for a break before the evening, and at the end of the day. */
 function waysOf(stops: Row[], hotel: LatLon | null, hotelId: string, day: number, backBy: number | undefined): Way[] {
   const ways: Way[] = [];
   const leg = (from: LatLon, to: LatLon, place: string, end: number, earliest: number) => {
@@ -161,9 +165,17 @@ function waysOf(stops: Row[], hotel: LatLon | null, hotelId: string, day: number
   };
   let at = hotel;
   let free = 0;
+  let evening = false;
   for (const row of stops) {
     const point = pointOf(row.item!);
     if (!point) continue;
+    if (row.item!.evening && !evening && hotel && at && at !== hotel) {
+      const back = free + travelMinutes(km(at, hotel));
+      leg(at, hotel, hotelId, back, free);
+      at = hotel;
+      free = back;
+    }
+    evening = !!row.item!.evening;
     if (at) leg(at, point, row.place!, row.start, free);
     at = point;
     free = row.end;
@@ -197,13 +209,14 @@ export function buildDays(itinerary: Itinerary, city: string, t: Translation): D
       };
     });
     const events = (d.events ?? []).map((e, k) => ({ e, rows: eventRow(e, `${d.day}-${k}-${e.kind}`, hotelId, city, t) }));
-    const before = events.filter(({ e }) => e.at === "start").flatMap(({ rows }) => rows);
-    const after = events.filter(({ e }) => e.at === "end").flatMap(({ rows }) => rows);
+    const at = (part: DayEvent["at"]) => events.filter(({ e }) => e.at === part).flatMap(({ rows }) => rows);
+    const [before, rest, after] = [at("start"), at("evening"), at("end")];
+    const daytime = stops.filter((r) => !r.item!.evening);
     const backBy = after.find((r) => !r.dayBefore)?.start;
     return {
       day: d.day,
       date: d.date,
-      rows: [...before, ...stops, ...after],
+      rows: [...before, ...daytime, ...rest, ...stops.filter((r) => r.item!.evening), ...after],
       ways: waysOf(stops, hotel, hotelId, d.day, backBy),
     };
   });

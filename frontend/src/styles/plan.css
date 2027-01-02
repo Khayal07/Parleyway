@@ -33,6 +33,7 @@
 .stop .what button { text-align: left; }
 .stop small { display: block; font-size: var(--xs); line-height: 20px; font-weight: 400; color: var(--soft); }
 .stop time small { font-weight: 600; }
+.stop small svg { display: inline; vertical-align: -3px; }
 .stop .cost { text-align: right; font-weight: 600; white-space: nowrap; }
 .stop .dot { position: relative; grid-row: 1; width: 24px; height: 32px; margin-top: -4px; display: grid; place-items: center; }
 .stop .dot i { width: 17px; height: 17px; border-radius: 50%; border: 3px solid var(--thread); background: var(--g-solid); }
