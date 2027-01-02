@@ -268,6 +268,8 @@ export const translations = {
     },
     dragHint: "Drag to reorder, times recalculate automatically",
     exportPdf: "Export PDF",
+    copyright: "© 2026 Khayal Ismayilzada. All rights reserved.",
+    sources: { weather: "Weather by {link}", places: "Places powered by {link}", photo: "Photo from Wikipedia", licenses: "Open-source licences" },
     credits:
       "Rates by exchangerate-api.com · Weather by open-meteo.com · Map data © OpenStreetMap contributors · Places via Geoapify · Images via Wikipedia",
     perPerson: "per person",
@@ -559,6 +561,8 @@ export const translations = {
     },
     dragHint: "Sürüşdürüb sırala, vaxtlar avtomatik yenilənir",
     exportPdf: "PDF yüklə",
+    copyright: "© 2026 Khayal Ismayilzada. Bütün hüquqlar qorunur.",
+    sources: { weather: "Hava: {link}", places: "Yerlər: Powered by {link}", photo: "Şəkil: Vikipediya", licenses: "Açıq mənbə lisenziyaları" },
     credits:
       "Məzənnə: exchangerate-api.com · Hava: open-meteo.com · Xəritə məlumatı © OpenStreetMap contributors · Yerlər: Geoapify · Şəkillər: Wikipedia",
     perPerson: "adambaşı",

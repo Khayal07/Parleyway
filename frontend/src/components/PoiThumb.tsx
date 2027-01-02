@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { getThumb } from "../wikiThumb";
+import { useT } from "../i18n";
+import { getThumb, wikiPage } from "../wikiThumb";
 
 interface Props {
   wiki?: string | null;
@@ -7,6 +8,7 @@ interface Props {
 }
 
 export default function PoiThumb({ wiki, size }: Props) {
+  const t = useT();
   const [url, setUrl] = useState<string | null>(null);
   // Şəkil yüklənməsə (bloklandı, silindi) qırıq ikon və alt mətn əvəzinə heç nə göstərilmir
   const [failed, setFailed] = useState(false);
@@ -26,15 +28,24 @@ export default function PoiThumb({ wiki, size }: Props) {
     };
   }, [wiki]);
 
-  if (!url || failed) return null;
+  if (!url || !wiki || failed) return null;
   return (
-    <img
-      src={url}
-      alt="" // the name of the place stands right next to it
-      loading="lazy"
-      onError={() => setFailed(true)}
-      className="photo"
-      style={{ width: size, height: size }}
-    />
+    <a
+      href={wikiPage(wiki)}
+      target="_blank"
+      rel="noreferrer"
+      title={t.sources.photo}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()} // a slow click is not the start of a drag
+    >
+      <img
+        src={url}
+        alt={t.sources.photo}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="photo"
+        style={{ width: size, height: size }}
+      />
+    </a>
   );
 }

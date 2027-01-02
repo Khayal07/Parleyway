@@ -7,6 +7,7 @@ import { shortDate } from "../../lib/tripSummary";
 import type { Itinerary, Trip } from "../../types";
 import { inOtherCurrencies, useRates } from "../../useRates";
 import Glass from "../Glass";
+import Sources from "../Sources";
 import PanelHead from "./PanelHead";
 import TripActions from "./TripActions";
 
@@ -65,6 +66,7 @@ const SmallPrint = memo(function SmallPrint({ itinerary, currency, editable }: {
         {t.priceNote} {isV2(lodging) && assumedTimes(lodging, t)}
       </p>
       {editable && <p>{t.dragHint}</p>}
+      <Sources rates={!!other} />
     </div>
   );
 });

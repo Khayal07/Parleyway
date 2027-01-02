@@ -58,6 +58,7 @@
 .acts-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .acts-row .btn { flex: 1 1 auto; padding: 0 16px; }
 .small-print { display: grid; gap: 16px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); line-height: 20px; color: var(--soft); }
+.sources a { text-decoration: underline; text-underline-offset: 2px; }
 .small-print b { font-weight: 600; color: var(--g-ink); }
 
 .slider { display: block; width: 100%; height: 48px; appearance: none; background: none; cursor: grab; }
