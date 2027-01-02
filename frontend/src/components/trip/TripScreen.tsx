@@ -80,6 +80,14 @@ export default function TripScreen(props: Props) {
     setMoment(first);
     setPlanOpen(true);
   };
+  // The button that was pressed is gone after the switch: whoever uses the keyboard goes on in the new panel
+  const wasInPlan = useRef(inPlan);
+  useEffect(() => {
+    if (wasInPlan.current === inPlan) return;
+    wasInPlan.current = inPlan;
+    document.querySelector<HTMLElement>(inPlan ? ".trip-screen .plan" : ".trip-screen .feed .scroll")?.focus({ preventScroll: true });
+  }, [inPlan]);
+
   const goTo = (next: Moment | null) => {
     pause();
     setMoment(next);

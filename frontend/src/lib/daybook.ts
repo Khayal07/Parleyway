@@ -179,8 +179,11 @@ export function buildDays(itinerary: Itinerary, city: string, t: Translation): D
   return itinerary.days.map((d) => {
     const hotel = hotelPoint(itinerary.lodging, d.day);
     const hotelId = hotelPlace(itinerary.lodging, d.day);
+    let last = 0;
     const stops = d.items.map((item): Row => {
-      const start = item.start_time ? minutes(item.start_time) : 0;
+      let start = item.start_time ? minutes(item.start_time) : 0;
+      if (item.start_time && start < last) start += DAY; // a long day goes on after midnight
+      last = start;
       return {
         id: stopPlace(d.day, item.name),
         start,
@@ -227,7 +230,8 @@ export function clockHours(pages: DayPage[]): [from: number, to: number] {
   const rows = pages.flatMap((p) => p.rows.filter((r) => !r.dayBefore));
   const from = Math.min(9 * 60, ...rows.map((r) => r.start));
   const to = Math.max(23 * 60, ...rows.map((r) => Math.min(DAY - 1, r.end)));
-  return [Math.floor(from / 60) * 60, Math.min(DAY - 1, Math.ceil(to / 60) * 60)];
+  const late = Math.max(0, ...rows.filter((r) => r.item && r.start >= DAY).map((r) => r.end));
+  return [Math.floor(from / 60) * 60, late ? Math.ceil(late / 60) * 60 : Math.min(DAY - 1, Math.ceil(to / 60) * 60)];
 }
 
 /** Where a day opens: its first stop, or its first step when there is none. */

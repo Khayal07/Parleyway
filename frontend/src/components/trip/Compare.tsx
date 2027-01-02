@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useDialog } from "../../hooks/useDialog";
 import { useT } from "../../i18n";
 import { budgetFromItinerary } from "../../lib/budget";
@@ -17,12 +19,18 @@ interface Props {
 /** The plan as it is and the plan for a smaller budget, side by side. */
 export default function Compare({ base, cheaper, removed, trip, onClose }: Props) {
   const t = useT();
+  useEffect(() => {
+    // Nothing behind the dialog can be reached; before useDialog, which gives the focus back to the page
+    const page = document.querySelector(".app-screen");
+    page?.setAttribute("inert", "");
+    return () => page?.removeAttribute("inert");
+  }, []);
   useDialog(onClose);
   const cost = (it: Itinerary) => Math.round(budgetFromItinerary(it, trip).spent);
   const count = (it: Itinerary) => it.days.reduce((n, d) => n + d.items.length, 0);
 
-  return (
-    <div className="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+  return createPortal(
+    <div className="scrim print:hidden" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <Glass as="section" read role="dialog" aria-modal="true" aria-label={t.sim.compareTitle} className="dialog">
         <button type="button" autoFocus className="in-glass btn icon-btn shut" onClick={onClose} aria-label={t.close}>
           <Icon name="close" />
@@ -60,6 +68,7 @@ export default function Compare({ base, cheaper, removed, trip, onClose }: Props
         </table>
         {removed.length > 0 && <p>{fill(t.sim.removed, { names: removed.join(", ") })}</p>}
       </Glass>
-    </div>
+    </div>,
+    document.body,
   );
 }

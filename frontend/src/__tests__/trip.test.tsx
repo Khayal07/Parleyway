@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import App from "../App";
-import type { TripDetail } from "../types";
+import type { LodgingV2, TripDetail } from "../types";
 import { fakeApi, fakeStreams, FakeEventSource, item, media, message, plan, reply, signedIn, trip } from "./helpers";
 
 // The trip screen, opened from its address
@@ -202,9 +202,12 @@ test("the comparison closes with Esc and gives the focus back", async () => {
   fireEvent.click(opener);
   const dialog = screen.getByRole("dialog", { name: "The two plans side by side" });
   expect(dialog.contains(document.activeElement)).toBe(true);
+  const page = document.querySelector(".app-screen")!;
+  expect(page.hasAttribute("inert") && !page.contains(dialog)).toBe(true); // nothing behind it can be reached
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(focused()).toBe("Compare"));
+  expect(page.hasAttribute("inert")).toBe(false);
 });
 
 describe("the finished plan", () => {
@@ -261,8 +264,22 @@ describe("the finished plan", () => {
     await open(rome);
     click("See how they agreed");
     expect(screen.getByRole("log").textContent).toContain("start");
+    expect(document.activeElement!.contains(screen.getByRole("log"))).toBe(true); // the button is gone, the focus is not
     click("Open the trip");
     expect(clock()).toBe("10:00");
+    expect(document.activeElement).toBe(document.querySelector(".plan"));
+  });
+
+  test("on the way back it says when one arrives, not when the next step begins", async () => {
+    const lodging = { v: 2, rooms: 1, stays: [{ name: "Hotel Roma", lat: 41.91, lon: 12.5, from_day: 1, to_day: 1, nights: 1, check_in: "2027-02-01", check_out: "2027-02-02", nightly_est: 80, total: 80 }], airport: null, transfers: [], center: null, arrival: null, departure: null, assumed: { arrival: false, departure: false }, stays_total: 80, transfers_total: 0, total: 80 } as unknown as LodgingV2;
+    const back = plan(item("Forum", { start_time: "10:00", duration_min: 60, lat: 41.9, lon: 12.5 }));
+    back.lodging = lodging;
+    back.days[0].events = [{ kind: "bag_pickup", at: "end", time: "17:57" }];
+    await open(trip("rome", "Rome", { itinerary: back }));
+    fireEvent.change(dial(), { target: { value: String(11 * 60 + 8 - 9 * 60) } });
+    expect(document.querySelector(".say")!.textContent).toContain("Back to the hotel");
+    expect(document.querySelector(".say")!.textContent).toMatch(/11:2\d/);
+    expect(document.querySelector(".say")!.textContent).not.toContain("17:57");
   });
 
   test("the light goes with the clock", async () => {

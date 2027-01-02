@@ -7,10 +7,11 @@
   .notice { top: 72px; bottom: auto; left: 16px; right: 16px; width: auto; max-width: none; }
   .top .nav button { padding: 0 12px; }
   .top, .top.beside-panel { right: 0; height: 64px; padding: 0 8px 0 var(--edge); gap: 8px; }
-  .menu { position: absolute; right: 8px; top: 64px; z-index: 6; display: grid; min-width: 240px; padding: 8px; --g-radius: 32px; }
-  .menu button { min-height: 48px; padding: 0 16px; border-radius: 24px; text-align: left; font-weight: 500; }
-  .menu .who { padding: 8px 16px; overflow-wrap: anywhere; }
+  .menu, .menu.beside-panel { right: 8px; top: 64px; }
   .trip-screen > .trip-actions { position: fixed; right: 64px; top: 8px; z-index: 6; }
+  /* Without an account the two languages stand where the round menu button is */
+  .app-screen:has(.top .nav) .trip-screen > .trip-actions { right: 120px; }
+  .app-screen:has(.trip-screen > .trip-actions) .brand { max-width: calc(100vw - var(--edge) - 176px); }
 
   .say { top: 72px; }
   .lead { margin-top: 16px; font-size: var(--s); line-height: 24px; }

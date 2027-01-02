@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNarrow } from "../hooks/useNarrow";
+import { useNarrow, useShortHeader } from "../hooks/useNarrow";
 import { useLang, useT, type Lang } from "../i18n";
 import Glass from "./Glass";
 import Icon, { Logo } from "./Icon";
@@ -28,6 +28,7 @@ export default function Header(props: Props) {
   const t = useT();
   const lang = useLang();
   const narrow = useNarrow();
+  const short = useShortHeader();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -48,7 +49,7 @@ export default function Header(props: Props) {
     setOpen(false);
     onGoTo(to);
   };
-  const here = (to: View) => (!city && view === to ? ("page" as const) : undefined);
+  const here = (to: View) => (!city && !sample && view === to ? ("page" as const) : undefined);
   const languages = (
     <span className="langs" role="group" aria-label={t.language}>
       {LANGS.map(([code, name]) => (
@@ -66,7 +67,7 @@ export default function Header(props: Props) {
   );
   const account = signedIn && (
     <>
-      <span className="who xs soft">{userEmail}</span>
+      <span className="who xs soft" title={userEmail}>{userEmail}</span>
       <button type="button" onClick={onLogout}>{t.logout}</button>
     </>
   );
@@ -78,7 +79,7 @@ export default function Header(props: Props) {
           <Logo />
           <span>{narrow && city ? city : "Parleyway"}</span>
         </button>
-        {narrow && signedIn ? (
+        {short && signedIn ? (
           <Glass as="button" className="pill round menu-button" aria-expanded={open} aria-label={t.menu} onClick={() => setOpen(!open)}>
             <Icon name={open ? "close" : "menu"} />
           </Glass>
@@ -93,8 +94,8 @@ export default function Header(props: Props) {
           </Glass>
         )}
       </header>
-      {open && narrow && signedIn && (
-        <Glass as="nav" read className="menu" aria-label={t.menu}>
+      {open && short && signedIn && (
+        <Glass as="nav" read className={`menu ${besidePanel ? "beside-panel" : ""}`} aria-label={t.menu}>
           {links}
           {languages}
           {account}

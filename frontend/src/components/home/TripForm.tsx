@@ -80,7 +80,8 @@ export default function TripForm({ defaults, onSubmit, busy }: Props) {
     });
   };
 
-  const optional = !!(mustVisitText || avoidText || arrivalTime || departureTime);
+  // Only how it starts: a field that is emptied again must not close the section around it
+  const [optional] = useState(!!(mustVisitText || avoidText || arrivalTime || departureTime));
 
   return (
     <form onSubmit={handleSubmit}>

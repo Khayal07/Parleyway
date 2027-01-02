@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import App from "../App";
 import Timetable from "../components/trip/Timetable";
 import { translations } from "../i18n";
-import { buildDays } from "../lib/daybook";
+import { buildDays, clockHours } from "../lib/daybook";
 import PrintableItinerary from "../components/PrintableItinerary";
 import type { DayEvent, Itinerary, LodgingV2 } from "../types";
 import { fakeApi, item, plan, reply, signedIn, trip } from "./helpers";
@@ -76,6 +76,22 @@ describe("moving a stop", () => {
     expect(savedDays()[0].items).toEqual(["Trevi", "Colosseo", "Pantheon"]);
   });
 
+  test("keeps the focus on the stop when the new plan arrives", async () => {
+    const pages = (it: Itinerary) => buildDays(it, "Rome", translations.en);
+    const table = (it: Itinerary) => (
+      <Timetable tripId="t1" itinerary={it} pages={pages(it)} currency="USD" currentRow={undefined} editable onSelect={onSelect} onChange={onChange} onError={() => {}} />
+    );
+    const [one, two, three] = twoDays.days[0].items;
+    const { rerender } = show(twoDays);
+    handle(0).focus();
+    await press("Space");
+    await press("ArrowDown");
+    await press("Space");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    rerender(table({ ...twoDays, days: [{ ...twoDays.days[0], items: [two, one, three] }, twoDays.days[1]] }));
+    expect(document.activeElement!.getAttribute("aria-label")).toContain("Colosseo");
+  });
+
   test("to a day without stops works", async () => {
     show(twoDays);
     handle(2).focus();
@@ -139,6 +155,17 @@ describe("moving a stop", () => {
     fireEvent.mouseUp(document);
     await pause(60);
   });
+});
+
+test("a day that goes on after midnight stays in order", () => {
+  const late: Itinerary = plan(
+    item("Opera", { start_time: "20:00", duration_min: 120 }),
+    item("Jazz", { start_time: "23:15", duration_min: 90 }),
+    item("Club", { start_time: "01:30", duration_min: 90 }),
+  );
+  const pages = buildDays(late, "Rome", translations.en);
+  expect(pages[0].rows.map((r) => r.start)).toEqual([20 * 60, 23 * 60 + 15, 25 * 60 + 30]);
+  expect(clockHours(pages)).toEqual([9 * 60, 27 * 60]);
 });
 
 test("the name of a stop is a button that shows it on the map", () => {

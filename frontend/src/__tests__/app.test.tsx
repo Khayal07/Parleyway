@@ -240,6 +240,24 @@ describe("shared link", () => {
     fireEvent.click(screen.getByText("AZ"));
     expect(screen.getByText(/Həddindən çox sorğu/)).toBeTruthy();
   });
+
+  test("is called dead only when it is, otherwise it can be loaded again", async () => {
+    let answer = () => reply({ detail: "rate_limited" }, 429);
+    fakeApi(() => answer());
+    render(<App />);
+    expect(await screen.findByText("This trip did not load")).toBeTruthy();
+    answer = () => reply(rome);
+    click("Try again");
+    await tripOpen();
+    expect(screen.queryByText(/Too many requests/)).toBeNull();
+  });
+
+  test("that was turned off says so", async () => {
+    fakeApi(() => reply({ detail: "share_link_invalid" }, 404));
+    render(<App />);
+    expect(await screen.findByText("This trip cannot be shown")).toBeTruthy();
+    expect(screen.queryByText("Try again")).toBeNull();
+  });
 });
 
 describe("answers that arrive late", () => {

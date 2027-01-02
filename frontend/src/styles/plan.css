@@ -90,3 +90,6 @@
 @media (prefers-reduced-motion: reduce) {
   .hours .knob, .meter i { transition: none; }
 }
+
+/* The panel takes the focus when the plan opens: a place to go on from, not a control */
+.trip-screen .plan:focus { outline: none; }

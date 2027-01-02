@@ -144,7 +144,7 @@
 .chips [aria-pressed="true"] { background: var(--g-ink); color: var(--g-solid); font-weight: 600; }
 .more-fields summary { min-height: 48px; display: flex; align-items: center; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .more-fields[open] summary { margin-bottom: 16px; }
-.recent.nav { position: absolute; left: var(--edge); bottom: 40px; max-width: var(--room); }
+.recent.nav { position: absolute; left: var(--edge); bottom: 40px; max-width: var(--room); flex-wrap: wrap; }
 
 /* ---------- my trips ---------- */
 .trips { flex: 1; min-height: 0; padding: 0 16px 16px; }

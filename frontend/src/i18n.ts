@@ -60,6 +60,8 @@ export const translations = {
     sharedNote: "Anyone with the link can see this trip.",
     sharedGone: "This trip cannot be shown",
     sharedGoneHint: "Its owner turned the link off, or the address is not complete. Ask for a new link, or plan a trip of your own.",
+    sharedFailed: "This trip did not load",
+    sharedFailedHint: "The link may still be good. Check your connection and try again.",
     unshared: "The link is off",
     weather: { degrees: "{min}° to {max}°", rain: "{n}% chance of rain" },
     money: {
@@ -344,6 +346,8 @@ export const translations = {
     sharedNote: "Linki olan hər kəs bu səyahəti görə bilər.",
     sharedGone: "Bu səyahəti göstərmək olmur",
     sharedGoneHint: "Sahibi linki söndürüb və ya ünvan tam deyil. Yeni link istə, ya da öz səyahətini planla.",
+    sharedFailed: "Bu səyahət yüklənmədi",
+    sharedFailedHint: "Link yəqin ki, işləyir. İnternetini yoxla və yenidən cəhd et.",
     unshared: "Link söndürüldü",
     weather: { degrees: "{min}°–{max}°", rain: "yağış ehtimalı {n}%" },
     money: {

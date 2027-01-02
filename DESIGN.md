@@ -70,7 +70,9 @@ MapLibre GL with OpenFreeMap vector tiles (no key), and a layer of our own that 
 - **Shared trip**: the plan without editing. A link that was turned off says so and offers a trip of one's own.
 - **Empty and error states** keep the same picture, say what happened and offer the next step.
 
-**Phone (up to 840px).** The panel becomes a sheet with three stops, dragged by its handle or moved with the keyboard; the menu folds into one button. The sheet and the playing clock avoid styling or drawing the whole page again on each frame.
+**In between (841 to 1060px).** The links of the top line fold into one button, so that they never reach the panel.
+
+**Phone (up to 840px).** The panel becomes a sheet with three stops, dragged by its handle; its button opens and closes it without dragging; the menu folds into one button. The sheet and the playing clock avoid styling or drawing the whole page again on each frame.
 
 ## Motion
 

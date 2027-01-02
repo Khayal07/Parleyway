@@ -46,6 +46,15 @@ describe("the trip form", () => {
     expect(field("Start").min).toBe("2027-03-05");
   });
 
+  test("the special wishes stay open when a field in them is emptied", () => {
+    const more = document.querySelector("details")!;
+    more.open = true;
+    const field = more.querySelector("textarea")!;
+    fireEvent.change(field, { target: { value: "T" } });
+    fireEvent.change(field, { target: { value: "" } });
+    expect(more.open).toBe(true);
+  });
+
   test("the number of travelers can be cleared to type another one", () => {
     type("Travelers", "");
     expect(field("Travelers").value).toBe("");
@@ -201,6 +210,25 @@ describe("the sample on the landing page", () => {
     expect(screen.queryByText("Spend less")).toBeNull(); // nobody's trip to change
     act(() => window.history.back());
     await waitFor(() => expect(screen.getByText("Plan a trip")).toBeTruthy());
+  });
+
+  test("can be printed", async () => {
+    window.history.replaceState({}, "", "/?sample");
+    render(<App />);
+    expect(document.querySelector(".print-only")!.textContent).toContain("Ayasofya");
+    await waitFor(() => expect(screen.getByRole("log")).toBeTruthy());
+  });
+
+  test("signing in leads from it to the form", async () => {
+    window.history.replaceState({}, "", "/?sample");
+    fakeApi((c) => (c === "POST /api/auth/login" ? reply({ token: "t", email: "a@b.c" }) : reply([])));
+    render(<App />);
+    click("Log in");
+    type("Email", "a@b.c");
+    type("Password", "12345678");
+    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+    expect(await screen.findByLabelText(CITY)).toBeTruthy();
+    expect(window.location.search).toBe("");
   });
 
   test("speaks Azerbaijani too", () => {

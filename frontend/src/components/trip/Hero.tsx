@@ -110,8 +110,8 @@ export function PlanHero({ trip, itinerary, pages, moment, now, target, hidden }
     ? row.item
       ? fill(t.until, { time: clock(row.end), price })
       : row.note
-    : way && next
-      ? fill(t.thereAt, { time: clock(next.start) })
+    : way
+      ? fill(t.thereAt, { time: clock(way.end) })
       : next
       ? fill(t.nextAt, { place: next.title, time: clock(next.start) })
       : tomorrow

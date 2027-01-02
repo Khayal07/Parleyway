@@ -62,6 +62,7 @@ export default function StopRow({ row, n, day, currency, current, editable, savi
   return (
     <li
       ref={setNodeRef}
+      data-stop={row.id}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={`stop ${editable ? "is-loose" : ""} ${isDragging ? "is-dragged" : ""}`}
       aria-current={current || undefined}

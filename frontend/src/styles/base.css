@@ -97,7 +97,14 @@ button:disabled { cursor: default; }
 }
 .nav button:hover { background: color-mix(in srgb, var(--g-ink) 9%, transparent); }
 .nav [aria-current], .nav [aria-pressed="true"] { background: color-mix(in srgb, var(--g-ink) 12%, transparent); font-weight: 600; }
-.nav .who { padding: 0 12px; }
+.nav .who { padding: 0 12px; max-width: 264px; overflow: hidden; text-overflow: ellipsis; }
+.menu { position: absolute; right: var(--edge); top: 80px; z-index: 6; display: grid; min-width: 240px; padding: 8px; --g-radius: 32px; }
+.menu.beside-panel { right: calc(var(--side) + var(--edge)); }
+.menu button { min-height: 48px; padding: 0 16px; border-radius: 24px; text-align: left; font-weight: 500; }
+.menu .who { padding: 8px 16px; overflow-wrap: anywhere; }
+@media (max-width: 1400px) {
+  .top.beside-panel .nav .who { display: none; }
+}
 
 /* ---------- buttons ---------- */
 .pill {

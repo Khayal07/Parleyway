@@ -13,10 +13,10 @@ import {
   type Over,
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { patchItinerary } from "../../api";
 import { useT } from "../../i18n";
-import type { DayPage, Moment, Row } from "../../lib/daybook";
+import { stopPlace, type DayPage, type Moment, type Row } from "../../lib/daybook";
 import { fill } from "../../lib/lodging";
 import { shortDate } from "../../lib/tripSummary";
 import type { Itinerary, ItineraryDay } from "../../types";
@@ -65,11 +65,25 @@ export default function Timetable({ tripId, itinerary, pages, currency, currentR
   const names: Names = new Map(itinerary.days.map((d) => [d.day, d.items.map((i) => i.name)]));
   const canDelete = [...names.values()].flat().length > 1;
 
-  const save = async (next: Names) => {
+  // The server answers with a new plan and the rows are made anew: the focus goes on to the stop that was
+  // moved, or to the one after the stop that was removed
+  const list = useRef<HTMLDivElement>(null);
+  const goOn = useRef<string | null>(null);
+  useEffect(() => {
+    const id = goOn.current;
+    goOn.current = null;
+    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
+    const row = [...(list.current?.querySelectorAll<HTMLElement>("[data-stop]") ?? [])].find((li) => li.dataset.stop === id);
+    row?.querySelector("button")?.focus({ preventScroll: true });
+  }, [itinerary]);
+
+  const save = async (next: Names, then: string | null) => {
     setSaving(true);
+    goOn.current = then;
     try {
       onChange(await patchItinerary(tripId, [...next].map(([day, items]) => ({ day, items }))));
     } catch (e) {
+      goOn.current = null;
       onError(e);
     } finally {
       setSaving(false);
@@ -79,7 +93,7 @@ export default function Timetable({ tripId, itinerary, pages, currency, currentR
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
     const next = moved(names, parseStopId(active.id), parseStopId(over.id));
-    if (next) void save(next);
+    if (next) void save(next, stopPlace(parseStopId(over.id).day, parseStopId(active.id).name));
   };
 
   // What a screen reader says while a place is moved
@@ -103,8 +117,14 @@ export default function Timetable({ tripId, itinerary, pages, currency, currentR
     onDragCancel: ({ active }) => say(t.drag.cancelled, active),
   };
 
-  const list = (
-    <div className={saving ? "is-saving" : undefined} aria-busy={saving}>
+  const remove = (day: number, n: number) => {
+    const left = without(names.get(day)!, n);
+    const neighbour = left[Math.min(n, left.length - 1)];
+    void save(new Map(names).set(day, left), neighbour ? stopPlace(day, neighbour) : null);
+  };
+
+  const rows = (
+    <div ref={list} className={saving ? "is-saving" : undefined} aria-busy={saving}>
       {pages.map((page) => {
         const info = itinerary.days.find((d) => d.day === page.day)!;
         return (
@@ -126,7 +146,7 @@ export default function Timetable({ tripId, itinerary, pages, currency, currentR
                   editable={editable}
                   saving={saving}
                   canDelete={canDelete}
-                  onDelete={() => void save(new Map(names).set(page.day, without(names.get(page.day)!, n)))}
+                  onDelete={() => remove(page.day, n)}
                 />
               ) : (
                 <StepRow key={row.id} {...common} />
@@ -137,7 +157,7 @@ export default function Timetable({ tripId, itinerary, pages, currency, currentR
       })}
     </div>
   );
-  if (!editable) return list;
+  if (!editable) return rows;
   return (
     <DndContext
       sensors={sensors}
@@ -147,7 +167,7 @@ export default function Timetable({ tripId, itinerary, pages, currency, currentR
       onDragEnd={onDragEnd}
       accessibility={{ announcements, screenReaderInstructions: { draggable: t.drag.help } }}
     >
-      {list}
+      {rows}
     </DndContext>
   );
 }

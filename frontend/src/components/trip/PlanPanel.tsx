@@ -98,6 +98,7 @@ export default function PlanPanel(props: Props) {
       boxRef={sheet?.ref}
       className="plan"
       aria-label={t.plan}
+      tabIndex={-1}
       data-avoid=""
     >
       {sheet && (

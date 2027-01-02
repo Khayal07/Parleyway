@@ -22,6 +22,7 @@ import PrintableItinerary from "./components/PrintableItinerary";
 import { LangContext, getInitialLang, translations, type Lang } from "./i18n";
 import { planCenter } from "./lib/lodging";
 import { derivePhase, initialStreamState, streamReducer } from "./streamState";
+import { sampleItinerary, sampleTrip } from "./sample/sample";
 import type { Trip, TripDetail, TripInput } from "./types";
 
 // The trip screen is a big part of the code and the landing page does not need it
@@ -47,6 +48,7 @@ export default function App() {
   const [trip, setTrip] = useState<Trip | null>(null);
   const [stream, dispatch] = useReducer(streamReducer, initialStreamState);
   const [loading, setLoading] = useState(() => !!shareToken || (!!userEmail && !!tripInUrl()));
+  const [sharedGone, setSharedGone] = useState(false); // the share link itself is the problem, not the connection
   const [starting, setStarting] = useState(false);
   const [draft, setDraft] = useState<TripInput>(); // what the form starts with
   const [error, setError] = useState(""); // an apiErrors code
@@ -164,17 +166,25 @@ export default function App() {
 
   useEffect(() => () => closeRef.current?.(), []);
 
+  // Every wish to load the shared trip is a new number
+  const [sharedTry, setSharedTry] = useState(0);
   useEffect(() => {
     if (!shareToken) return;
     let alive = true;
+    setLoading(true);
+    setError("");
     getSharedTrip(shareToken)
       .then((detail) => alive && showTrip(detail))
-      .catch((e) => alive && setError(errorCode(e)))
+      .catch((e) => {
+        if (!alive) return;
+        setError(errorCode(e));
+        setSharedGone(errorCode(e) === "share_link_invalid");
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [shareToken]);
+  }, [shareToken, sharedTry]);
 
   // Follow the address: on page load, after signing in, and on back / forward
   useEffect(() => {
@@ -272,7 +282,7 @@ export default function App() {
       </Suspense>
     </ErrorBoundary>
   ) : shareToken ? (
-    <SharedGone />
+    <SharedGone onRetry={sharedGone ? undefined : () => setSharedTry(sharedTry + 1)} />
   ) : shownSample ? (
     <ErrorBoundary>
       <Suspense fallback={loadingNote}>
@@ -291,6 +301,7 @@ export default function App() {
     <LangContext.Provider value={lang}>
       <MotionConfig reducedMotion="user">
         {trip && itinerary && <PrintableItinerary trip={trip} itinerary={itinerary} />}
+        {shownSample && <PrintableItinerary trip={sampleTrip} itinerary={sampleItinerary} />}
         {signingIn && (
           <AuthDialog
             key={authMode}
@@ -300,6 +311,10 @@ export default function App() {
               setError("");
               setAuthMode(null);
               setLoading(!!tripInUrl());
+              if (sample) {
+                window.history.replaceState(null, "", "/");
+                setSample(false);
+              }
               setUserEmail(email);
             }}
           />
