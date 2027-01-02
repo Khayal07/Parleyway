@@ -24,6 +24,7 @@ export interface Cut {
 export interface Talk {
   stops: TalkStop[];
   hotel: LatLon | null;
+  hotelRefused: boolean;
   /** What the plan costs, as the Budget agent counted it; null before its first word. */
   total: number | null;
   /** By the id of the message. */
@@ -32,7 +33,8 @@ export interface Talk {
 
 type PlanItem = Pick<ItineraryItem, "name" | "est_cost" | "lat" | "lon"> & { llm_lat?: number | null; llm_lon?: number | null };
 type PlanDay = { day: number; items: PlanItem[] };
-type Objection = { day: number; name: string; target?: number };
+// A refused hotel is not a stop, so its objection brings the price of a night along
+type Objection = { day: number; name: string; target?: number; cost?: number; hotel?: boolean };
 
 const list = <T,>(value: unknown): T[] | null => (Array.isArray(value) ? (value as T[]) : null);
 
@@ -44,6 +46,7 @@ export function useTalk(messages: AgentMsg[], itinerary: Itinerary | null): Talk
     let refused = new Map<string, Objection>();
     let total: number | null = null;
     let hotel: LatLon | null = null;
+    let hotelRefused = false;
     const cuts: Talk["cuts"] = new Map();
 
     for (const { id, agent, payload } of messages) {
@@ -51,11 +54,16 @@ export function useTalk(messages: AgentMsg[], itinerary: Itinerary | null): Talk
       if (plan && (agent === "interest" || agent === "planner")) {
         days = plan;
         refused = new Map(); // a new plan answers the objections to the old one
+        hotelRefused = false;
       }
       const objections = list<Objection>(payload?.objections);
       if (objections?.length) {
-        for (const o of objections) refused.set(stopPlace(o.day, o.name), o);
-        const cost = (o: Objection) => days.find((d) => d.day === o.day)?.items?.find((i) => i.name === o.name)?.est_cost;
+        for (const o of objections) {
+          if (o.hotel) hotelRefused = true;
+          else refused.set(stopPlace(o.day, o.name), o);
+        }
+        const cost = (o: Objection) =>
+          o.cost ?? days.find((d) => d.day === o.day)?.items?.find((i) => i.name === o.name)?.est_cost;
         cuts.set(id, objections.map((o) => ({ name: o.name, cost: cost(o), target: o.target })));
       }
       if (typeof payload?.total === "number") total = payload.total;
@@ -66,6 +74,7 @@ export function useTalk(messages: AgentMsg[], itinerary: Itinerary | null): Talk
       days = itinerary.days;
       total = itinerary.total_cost;
       refused = new Map();
+      hotelRefused = false;
     }
 
     const stops = new Map<string, TalkStop>();
@@ -79,6 +88,6 @@ export function useTalk(messages: AgentMsg[], itinerary: Itinerary | null): Talk
         stops.set(id, { id, day: d.day, name: i.name, cost: i.est_cost ?? 0, at, refused: !!no, target: no?.target });
       }
     }
-    return { stops: [...stops.values()], hotel, total, cuts };
+    return { stops: [...stops.values()], hotel, hotelRefused, total, cuts };
   }, [messages, itinerary]);
 }

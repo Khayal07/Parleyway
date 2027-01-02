@@ -153,6 +153,8 @@ export interface LodgingV2 {
   stays_total: number;
   transfers_total: number;
   total: number;
+  // Only when the plan ended over budget: the least this trip can cost
+  min_budget?: number;
 }
 
 export type Lodging = LegacyLodging | LodgingV2;

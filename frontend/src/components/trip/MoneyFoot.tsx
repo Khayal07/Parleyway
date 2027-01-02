@@ -1,7 +1,7 @@
 import type { useBudgetSim } from "../../hooks/useBudgetSim";
 import { useT } from "../../i18n";
 import { budgetFromItinerary } from "../../lib/budget";
-import { fill } from "../../lib/lodging";
+import { fill, isV2 } from "../../lib/lodging";
 import { money } from "../../lib/money";
 import type { Itinerary, Trip } from "../../types";
 
@@ -25,6 +25,7 @@ export default function MoneyFoot({ trip, itinerary, sim, canSimulate, onSimulat
     [t.parts.fun, fun],
   ] as const;
   const spent = parts.filter(([, sum]) => sum > 0);
+  const least = over && isV2(itinerary.lodging) ? itinerary.lodging.min_budget : undefined;
 
   if (canSimulate && sim.target != null && sim.range) {
     const { min, max } = sim.range;
@@ -77,6 +78,7 @@ export default function MoneyFoot({ trip, itinerary, sim, canSimulate, onSimulat
         {reserve > 0 && <i className="rest" style={{ flex: reserve }} />}
       </div>
       <p className="xs soft">{spent.map(([name, sum]) => `${name} ${Math.round(sum)}`).join(", ")}</p>
+      {least != null && <p className="xs">{fill(t.money.least, { sum: money(least), currency: trip.currency })}</p>}
       <div className="acts-row">
         {canSimulate && (
           <button type="button" className="in-glass btn" onClick={onSimulate}>

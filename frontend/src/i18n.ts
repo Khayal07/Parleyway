@@ -72,6 +72,7 @@ export const translations = {
       ofBudget: "of {budget} {currency}",
       leftOf: "{currency} left of {budget}",
       overOf: "{currency} over the {budget}",
+      least: "This trip needs at least about {sum} {currency}.",
     },
     parts: { transfers: "Transfers", lodging: "hotel", food: "food", fun: "places" },
     sim: {
@@ -358,6 +359,7 @@ export const translations = {
       ofBudget: "büdcə {budget} {currency}",
       leftOf: "{currency} qalır, büdcə {budget}",
       overOf: "{currency} artıqdır, büdcə {budget}",
+      least: "Bu səfərə ən azı təxminən {sum} {currency} lazımdır.",
     },
     parts: { transfers: "Transfer", lodging: "otel", food: "yemək", fun: "yerlər" },
     sim: {
