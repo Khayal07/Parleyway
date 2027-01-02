@@ -8,6 +8,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import orchestrator as orch
+from app.agents.interest import Proposal, Revision
 from app.llm.client import LLMError
 from app.models import AgentMessage, Itinerary, Trip
 
@@ -59,7 +60,10 @@ def patched(monkeypatch):
     async def fake_get_daily(lat, lon, start, end):
         return [{"code": 61, "t_max": 24, "t_min": 15, "precip": 70}, None]
 
-    async def fake_summary(trip, schedule, total_cost):
+    async def fake_rates(base):
+        return {"USD": 1.1, "AZN": 1.9}
+
+    async def fake_summary(trip, schedule, total_cost, lodging=None):
         return "final say", None
 
     async def fake_budget_obj(trip, total, objections):
@@ -74,6 +78,7 @@ def patched(monkeypatch):
     monkeypatch.setattr(orch, "fetch_airport", fake_fetch_airport)
     monkeypatch.setattr(orch, "fetch_hotels", fake_fetch_hotels)
     monkeypatch.setattr(orch, "get_daily", fake_get_daily)
+    monkeypatch.setattr(orch, "get_rates", fake_rates)
     monkeypatch.setattr(orch.planner, "summary_message", fake_summary)
     monkeypatch.setattr(orch.budget, "objection_message", fake_budget_obj)
     monkeypatch.setattr(orch.logistics, "objection_message", fake_logistics_obj)
@@ -97,10 +102,9 @@ async def roles(session, trip_id):
 async def test_happy_path(session, patched):
     captured = {}
 
-    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text="", allow_empty=False):
-        captured["weather_text"] = weather_text
-        captured["arrival_text"] = arrival_text
-        return "my proposal", cheap_days(), 80.0, None, None
+    async def fake_propose(trip, num_days, pois=None, **told):
+        captured.update(told)
+        return Proposal("my proposal", cheap_days(), nightly=80.0)
 
     patched.setattr(orch.interest, "propose", fake_propose)
 
@@ -151,11 +155,11 @@ async def test_over_budget_triggers_revision(session, patched):
     expensive = [{"day": 1, "items": [make_item(name="Expensive", est_cost=500, lat=41.90, lon=12.49)]},
                  {"day": 2, "items": [make_item(name="Trevi", est_cost=5, lat=41.901, lon=12.483)]}]
 
-    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text="", allow_empty=False):
-        return "proposal", expensive, None, None, None
+    async def fake_propose(trip, num_days, pois=None, **told):
+        return Proposal("proposal", expensive)
 
-    async def fake_revise(trip, days, objections, pois=None):
-        return "revised", cheap_days(), None
+    async def fake_revise(trip, days, objections, pois=None, **told):
+        return Revision("revised", cheap_days())
 
     patched.setattr(orch.interest, "propose", fake_propose)
     patched.setattr(orch.interest, "revise", fake_revise)
@@ -216,9 +220,9 @@ async def test_hotels_airport_and_late_arrival(session, patched):
     async def fake_hotels(center):
         return HOTELS
 
-    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text="", allow_empty=False):
+    async def fake_propose(trip, num_days, pois=None, **told):
         days = cheap_days() + [{"day": 3, "items": []}]
-        return "my proposal", days, 100.0, 2.0, None
+        return Proposal("my proposal", days, nightly=100.0, taxi_per_km=2.0)
 
     patched.setattr(orch, "fetch_airport", fake_airport)
     patched.setattr(orch, "fetch_hotels", fake_hotels)
@@ -253,17 +257,17 @@ async def test_hotels_airport_and_late_arrival(session, patched):
 
 
 def proposes(patched, days, nightly=None):
-    async def fake_propose(trip, num_days, pois=None, weather_text="", arrival_text="", allow_empty=False):
-        return "proposal", days, nightly, None, None
+    async def fake_propose(trip, num_days, pois=None, **told):
+        return Proposal("proposal", days, nightly=nightly)
 
     patched.setattr(orch.interest, "propose", fake_propose)
 
 
 def revises(patched, answer):
-    async def fake_revise(trip, days, objections, pois=None):
+    async def fake_revise(trip, days, objections, pois=None, **told):
         if isinstance(answer, Exception):
             raise answer
-        return "revised", answer, None
+        return Revision("revised", answer)
 
     patched.setattr(orch.interest, "revise", fake_revise)
 
@@ -358,8 +362,8 @@ async def test_the_place_next_door_is_not_the_must_visit_one(session, patched):
 
 
 async def test_budget_out_of_reach_keeps_the_stops_and_says_so(session, patched):
-    async def template(trip, schedule, total_cost):
-        return orch.planner.template_message(trip, schedule, total_cost), None
+    async def template(trip, schedule, total_cost, lodging=None):
+        return orch.planner.template_message(trip, schedule, total_cost, lodging), None
 
     patched.setattr(orch.planner, "summary_message", template)
     days = expensive_days()
@@ -370,6 +374,8 @@ async def test_budget_out_of_reach_keeps_the_stops_and_says_so(session, patched)
     assert names == [["Opera", "Pantheon"], ["Trevi"]] and total == 510
     assert not any(t.startswith("Left out to stay within the budget") for t in texts)
     assert "over your budget of 100.0 USD" in texts[-1]
+    # Pantheon (10) and Trevi (200) are the least this plan can be cut down to
+    assert "smallest budget that would work is about 210.0 USD" in texts[-1]
 
 
 async def test_run_short_of_time_finishes_with_what_it_has(session, patched):
@@ -399,7 +405,7 @@ async def test_run_short_of_time_words_its_objections_without_a_model(session, p
 
 
 async def test_slow_closing_words_do_not_lose_the_plan(session, patched):
-    async def never(trip, schedule, total_cost):
+    async def never(trip, schedule, total_cost, lodging=None):
         saved = await session.scalar(select(Itinerary).where(Itinerary.trip_id == trip.id))
         assert saved is not None  # written before the model is asked
         await asyncio.sleep(60)

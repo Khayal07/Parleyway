@@ -41,25 +41,35 @@ def build_schedule(
     return result_days, budget.total_cost(trip, days, lodging)
 
 
-def template_message(trip: Trip, schedule: list[dict], total_cost: float) -> str:
+def _smallest_budget(lodging: dict | None, total_cost: float) -> float:
+    return (lodging or {}).get("min_budget") or total_cost
+
+
+def template_message(trip: Trip, schedule: list[dict], total_cost: float, lodging: dict | None = None) -> str:
     """The closing words without an LLM; says so when the plan is empty or over budget."""
     if not any(d["items"] for d in schedule):
         key = "planner_empty"
     else:
         key = "planner_template" if total_cost <= float(trip.budget) else "planner_over_budget"
     return prompts.msg(
-        trip.language, key, days=len(schedule), total=total_cost, budget=float(trip.budget), cur=trip.currency
+        trip.language, key, days=len(schedule), total=total_cost, budget=float(trip.budget), cur=trip.currency,
+        need=_smallest_budget(lodging, total_cost),
     )
 
 
-async def summary_message(trip: Trip, schedule: list[dict], total_cost: float) -> tuple[str, LLMResult | None]:
+async def summary_message(
+    trip: Trip, schedule: list[dict], total_cost: float, lodging: dict | None = None
+) -> tuple[str, LLMResult | None]:
     if not any(d["items"] for d in schedule):
-        return template_message(trip, schedule, total_cost), None
+        return template_message(trip, schedule, total_cost, lodging), None
     compact = "; ".join(
         f"Day {d['day']}: " + ", ".join(i["name"] for i in d["items"]) for d in schedule
     )
     over = total_cost - float(trip.budget)
-    verdict = f"OVER budget by {over:.0f} {trip.currency}, say so plainly" if over > 0 else "within budget"
+    verdict = (
+        f"OVER budget by {over:.0f} {trip.currency}, say so plainly and that the smallest budget that would work "
+        f"is about {_smallest_budget(lodging, total_cost):.0f} {trip.currency}" if over > 0 else "within budget"
+    )
     facts = (
         f"City: {trip.city}, {len(schedule)} days, {trip.travelers} travelers, "
         f"total cost ~{total_cost} {trip.currency} (budget {float(trip.budget)}, {verdict}). Plan: {compact}"
@@ -67,4 +77,4 @@ async def summary_message(trip: Trip, schedule: list[dict], total_cost: float) -
     try:
         return await ask_text(prompts.planner_say_system(trip.language), facts, max_tokens=150)
     except Exception:
-        return template_message(trip, schedule, total_cost), None
+        return template_message(trip, schedule, total_cost, lodging), None

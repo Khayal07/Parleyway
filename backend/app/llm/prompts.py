@@ -49,6 +49,39 @@ def avoid_block(avoid: list[str]) -> str:
     return f"NEVER suggest these places (user excluded them): {'; '.join(avoid)}.\n"
 
 
+HOTEL_KIND_NAMES = {"hostel": "hostel", "guest_house": "guest house"}
+# A price is an estimate of one real hotel, never a number that happens to fit
+HONEST_PRICES = (
+    '"nightly_est" is what a double room in THAT hotel really costs on these dates. Never lower a price to meet '
+    "the limit: if none fits, give the cheapest ones with their real prices.\n"
+)
+
+
+def hotel_lines(hotels: list[dict]) -> str:
+    """"Hotel Roma (3*, 0.4 km); Casa Pia (guest house, 1.1 km)"."""
+    def about(h: dict) -> str:
+        kind = HOTEL_KIND_NAMES.get(h.get("kind")) or (f'{h["stars"]}*' if h.get("stars") else "hotel")
+        return f'{h["name"]} ({kind}, {h["km"]} km)'
+    return "; ".join(map(about, hotels))
+
+
+def hotel_block(hotels: list[dict], limit: float | None, currency: str) -> str:
+    """The real hotels to choose from and the most a night may cost; "" for a trip without a night."""
+    if limit is None:
+        return ""
+    cap = (
+        f"HOTEL LIMIT: this budget leaves at most {limit:.0f} {currency} per night for one double room "
+        "(nights and airport transfers are already counted).\n"
+    )
+    if not hotels:
+        return cap
+    return (
+        cap + f"Real hotels (distance from the centre): {hotel_lines(hotels)}.\n"
+        'In "hotels" name 3 of them (EXACT names), your first choice first, whose real price is within the limit. '
+        + HONEST_PRICES
+    )
+
+
 # Flight times that shape the first and the last day; the timetable in agents/bases.py uses them too
 AIRPORT_BEFORE_MIN = 150  # be at the airport 2.5 h before the flight
 LATE_ARRIVAL = "18:00"
@@ -88,45 +121,62 @@ def interest_propose(
     city: str, num_days: int, interests: list[str], travelers: int, currency: str, lang: str,
     pois_text: str = "", weather_text: str = "",
     must_visit: list[str] | None = None, avoid: list[str] | None = None, pace: str = "normal",
-    arrival_text: str = "",
+    arrival_text: str = "", hotel_text: str = "",
 ) -> str:
     ints = ", ".join(interests) if interests else "general"
+    hotels = '"hotels": [{"name": "...", "nightly_est": <number>}], ' if "Real hotels" in hotel_text else ""
     return (
         f"City: {city}. Days: {num_days}. Interests: {ints}. Travelers: {travelers}.\n"
-        + pois_text + weather_text + arrival_text
+        + pois_text + weather_text + arrival_text + hotel_text
         + must_visit_block(must_visit or []) + avoid_block(avoid or [])
         + PACE_LINES.get(pace, PACE_LINES["normal"]) +
         '"name" must be ONLY the official original name of the place (local language/English, findable on '
         'OpenStreetMap) — no descriptions, translations or extra words. Good: "Fontana di Trevi". '
         'Bad: "Seeing the Trevi fountain".\n'
-        f'"say" must be 1-2 sentences in {_lang_name(lang)} explaining what you picked and why.\n'
+        f'"say" must be 1-2 sentences in {_lang_name(lang)} explaining which places you picked and why. '
+        'Nothing about hotels, prices or what you cannot check: the user sees those elsewhere.\n'
         'JSON: {"say": "...", "days": [{"day": 1, "items": '
         '[{"name": "...", "category": "history|nature|food|nightlife|art|shopping|other", '
         f'"est_cost": <per person, {currency}>, "duration_min": <int>, "lat": <approx>, "lon": <approx>}}]}}], '
+        + hotels +
         f'"hotel_nightly_est": <typical mid-range double room per night in {city}, {currency}, number>, '
+        f'"cheapest_room_est": <lowest real price of a private double room in {city} on these dates, whatever the '
+        f'budget, {currency}, number>, '
         f'"taxi_per_km_est": <typical taxi fare per km in {city}, {currency}, number>}}'
     )
 
 
 def interest_revise(
     city: str, currency: str, objections: list[dict], lang: str, pois_text: str = "",
-    must_visit: list[str] | None = None, avoid: list[str] | None = None,
+    must_visit: list[str] | None = None, avoid: list[str] | None = None, hotels: list[dict] | None = None,
 ) -> str:
-    lines = "\n".join(f'- Day {o["day"]}: "{o["name"]}" — {o["reason"]}' for o in objections)
+    places = [o for o in objections if not o.get("hotel")]
+    lines = "\n".join(
+        f'- {"Hotel" if o.get("hotel") else "Day " + str(o["day"])}: "{o["name"]}" — {o["reason"]}' for o in objections
+    )
+    hotel_text = hotel_json = ""
+    if len(places) < len(objections):
+        hotel_text = (
+            f"Cheaper real hotels: {hotel_lines(hotels or [])}.\n"
+            'In "hotels" name the 3 cheapest suitable ones (EXACT names from this list, never the refused hotel). '
+            + HONEST_PRICES
+        )
+        hotel_json = ', "hotels": [{"name": "...", "nightly_est": ' + f"<number, {currency}>" + "}]"
     keep = (
         f"Prefer to keep user-requested must-visit places unless they are the objected item: {'; '.join(must_visit)}.\n"
         if must_visit else ""
     )
     return (
         f"City: {city}. Your proposal received these objections:\n{lines}\n"
-        + pois_text + keep + avoid_block(avoid or []) +
+        + pois_text + keep + avoid_block(avoid or []) + hotel_text
+        + ("" if places else 'No place was refused: "replacements" is an empty list.\n') +
         "For EACH objected place suggest 1 alternative on the SAME day with a similar interest "
         "(matching the request: cheaper or closer).\n"
         '"name" must be ONLY the official original name (local/English), no extra words.\n'
         f'"say" must be 1-2 sentences in {_lang_name(lang)}.\n'
         'JSON: {"say": "...", "replacements": [{"day": 1, "replace": "old place name", '
         '"item": {"name": "...", "category": "...", "est_cost": ' + f"<per person, {currency}>"
-        + ', "duration_min": <int>, "lat": <approx>, "lon": <approx>}}]}'
+        + ', "duration_min": <int>, "lat": <approx>, "lon": <approx>}}]' + hotel_json + "}"
     )
 
 
@@ -170,7 +220,13 @@ MESSAGES = {
         "trimmed_time": "Left out because the day was too long: {items}.",
         "no_free_time": "These flight times leave no room for sightseeing — the plan has only the hotel and transfers.",
         "must_missing": "Could not fit from your must-visit list: {items}.",
-        "over_lodging": "The hotel and transfers alone come to about {lodging} {cur}, over the budget of {budget} {cur}. Cheaper activities cannot fix that.",
+        "over_lodging": "The hotel and transfers alone come to about {lodging} {cur}, over the budget of {budget} {cur}.",
+        "cheapest_hotel": "{hotel} at about {nightly} {cur} a night is the cheapest real place to stay I found.",
+        "smallest_budget": "The smallest budget that would work for this trip is about {need} {cur}.",
+        "hotel_reason": "the hotel costs ~{cost} {cur} a night, and with transfers it takes {lodging} of the {budget} {cur} budget — need a cheaper real hotel, up to ~{target} {cur} a night",
+        "hotel_changed": "New hotel: {items}.",
+        "hotel_changed_part": "{hotel}, about {price} {cur} a night instead of {old}, about {old_price} {cur}",
+        "hotel_same": "No cheaper real hotel was found, so {hotel} stays.",
         "over_activities": "Total cost ~{total} {cur} is over the budget of {budget} {cur}, and only cheap or must-visit places are left.",
         "lodging_unknown": "The hotel price is unknown and not included.",
         "fallback": "{agent} Agent switched to the backup model ({model}). Reason: {reason}.",
@@ -180,7 +236,7 @@ MESSAGES = {
         "stopped_model": "The AI models are not answering right now, so planning stopped. Please try again later.",
         "stopped_generic": "Planning stopped due to an unexpected error. Please try again.",
         "planner_template": "The final route is ready: {days} days, total cost ~{total} {cur}. It fits the budget.",
-        "planner_over_budget": "The final route is ready: {days} days, total cost ~{total} {cur}. That is over your budget of {budget} {cur}.",
+        "planner_over_budget": "The final route is ready: {days} days, total cost ~{total} {cur}. That is over your budget of {budget} {cur}. The smallest budget that would work is about {need} {cur}.",
         "planner_empty": "Your hotel and transfers are ready: {days} days, total cost ~{total} {cur}. The flight times leave no room for sightseeing.",
         "say_propose_default": "My proposals are ready.",
         "say_revise_default": "Here are some alternatives.",
@@ -215,7 +271,13 @@ MESSAGES = {
         "trimmed_time": "Gün çox uzun olduğu üçün plandan çıxarıldı: {items}.",
         "no_free_time": "Bu uçuş saatları gəzintiyə vaxt qoymur — planda yalnız otel və transferlər var.",
         "must_missing": "Mütləq görmək istədiyiniz yerlərdən plana sığmayanlar: {items}.",
-        "over_lodging": "Təkcə otel və transferlər təxminən {lodging} {cur} edir, büdcə isə {budget} {cur}. Daha ucuz aktivliklər bunu düzəldə bilməz.",
+        "over_lodging": "Təkcə otel və transferlər təxminən {lodging} {cur} edir, büdcə isə {budget} {cur}.",
+        "cheapest_hotel": "Tapdığım ən ucuz real yer: {hotel}, gecəsi təxminən {nightly} {cur}.",
+        "smallest_budget": "Bu səfərə çatan ən kiçik büdcə: təxminən {need} {cur}.",
+        "hotel_reason": "otelin gecəsi ~{cost} {cur}, transferlərlə birlikdə {lodging} {cur} edir, büdcə isə {budget} {cur} — gecəsi ~{target} {cur}-dək daha ucuz real otel lazımdır",
+        "hotel_changed": "Yeni otel: {items}.",
+        "hotel_changed_part": "{hotel}, gecəsi təxminən {price} {cur} (əvvəlki: {old}, təxminən {old_price} {cur})",
+        "hotel_same": "Daha ucuz real otel tapılmadı, {hotel} qalır.",
         "over_activities": "Ümumi xərc ~{total} {cur}, büdcə isə {budget} {cur}. Yalnız ucuz və ya mütləq görmək istədiyiniz yerlər qalıb.",
         "lodging_unknown": "Otelin qiyməti məlum deyil və hesaba daxil edilməyib.",
         "fallback": "{agent} Agent ehtiyat modelə keçdi ({model}). Səbəb: {reason}.",
@@ -225,7 +287,7 @@ MESSAGES = {
         "stopped_model": "AI modelləri hazırda cavab vermir, planlaşdırma dayandı. Zəhmət olmasa bir az sonra yenidən cəhd edin.",
         "stopped_generic": "Gözlənilməz xəta səbəbindən planlaşdırma dayandı. Zəhmət olmasa yenidən cəhd edin.",
         "planner_template": "Yekun marşrut hazırdır: {days} gün, ümumi xərc ~{total} {cur}. Büdcəyə sığır.",
-        "planner_over_budget": "Yekun marşrut hazırdır: {days} gün, ümumi xərc ~{total} {cur}. Bu, {budget} {cur} büdcənizdən çoxdur.",
+        "planner_over_budget": "Yekun marşrut hazırdır: {days} gün, ümumi xərc ~{total} {cur}. Bu, {budget} {cur} büdcənizdən çoxdur. Bu səfərə çatan ən kiçik büdcə: təxminən {need} {cur}.",
         "planner_empty": "Otel və transferlər hazırdır: {days} gün, ümumi xərc ~{total} {cur}. Uçuş saatları gəzintiyə vaxt qoymur.",
         "say_propose_default": "Təkliflərim hazırdır.",
         "say_revise_default": "Alternativlər təklif edirəm.",

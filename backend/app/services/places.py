@@ -19,6 +19,7 @@ AIRPORT_RADIUS_M = 60_000
 AIRPORT_LIMIT = 30
 HOTEL_RADIUS_M = 7000
 HOTEL_LIMIT = 100
+HOTEL_KINDS = ("hotel", "hostel", "guest_house")
 TIMEOUT_S = 10
 
 # Airport choice, see _prominence
@@ -88,14 +89,24 @@ def pick_airport(features: list[dict], center: tuple[float, float]) -> dict | No
     return best
 
 
+def _stars(raw: dict) -> int | None:
+    """OpenStreetMap's star rating; "3S" and "3.5" count as 3."""
+    stars = str(raw.get("stars") or "")[:1]
+    return int(stars) if stars in "12345" and stars else None
+
+
 def pick_hotels(features: list[dict]) -> list[dict]:
+    """Named places to sleep with their kind and stars, which say most about the price."""
     hotels, seen = [], set()
     for f in features:
-        p = _point(f.get("properties", {}))
+        props = f.get("properties", {})
+        p = _point(props)
         if p is None or p[0].casefold() in seen:
             continue
         seen.add(p[0].casefold())
-        hotels.append({"name": p[0], "lat": p[1], "lon": p[2]})
+        raw = (props.get("datasource") or {}).get("raw") or {}
+        kind = raw.get("tourism") if raw.get("tourism") in HOTEL_KINDS else "hotel"
+        hotels.append({"name": p[0], "lat": p[1], "lon": p[2], "kind": kind, "stars": _stars(raw)})
     return hotels
 
 
@@ -124,16 +135,16 @@ async def fetch_airport(center: tuple[float, float]) -> dict | None:
 
 
 async def fetch_hotels(center: tuple[float, float]) -> list[dict]:
-    """Named hotels around a point ([] without a key or on error)."""
+    """Named hotels, guest houses and hostels around a point ([] without a key or on error)."""
     if not settings.geoapify_api_key:
         return []
     lat, lon = center
-    key = f"hotels:{round(lat, 2)}:{round(lon, 2)}:v1"
+    key = f"hotels:{round(lat, 2)}:{round(lon, 2)}:v2"  # v1 had only hotels, without kind and stars
     cached = await _cache.get(key)
     if cached is not MISS:
         return cached
     features = await _get({
-        "categories": "accommodation.hotel",
+        "categories": ",".join(f"accommodation.{kind}" for kind in HOTEL_KINDS),
         "filter": f"circle:{lon},{lat},{HOTEL_RADIUS_M}",
         "bias": f"proximity:{lon},{lat}",
         "limit": HOTEL_LIMIT,

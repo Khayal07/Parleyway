@@ -156,7 +156,10 @@ def test_hotel_alone_over_budget_is_said_instead_of_blaming_activities():
     days = [{"day": 1, "items": [make_item(est_cost=30), make_item(name="B", est_cost=20)]}]
     ok, total, objs = budget.check(trip, days, lodging=block)
     assert not ok and objs == []
-    assert str(block["total"]) in budget.over_budget_message(trip, total, block)
+    text = budget.over_budget_message(trip, total, days, block)
+    assert str(block["total"]) in text
+    assert "smallest budget that would work for this trip is about 280.0 USD" in text  # 259.2 + the 20 stop
+    assert "cheapest real place" not in text  # no single hotel was priced, so nothing is claimed
     assert budget.trim(trip, days, block) == (days, [])  # leaving places out would not help
 
 

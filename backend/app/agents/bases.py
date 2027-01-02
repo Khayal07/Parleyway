@@ -9,6 +9,7 @@
 
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from itertools import zip_longest
 from math import ceil
 
 from ..llm.prompts import AIRPORT_BEFORE_MIN, EARLY_AIRPORT, LATE_ARRIVAL
@@ -17,6 +18,8 @@ from .logistics import _coords, haversine_km, travel_minutes
 
 SPLIT_MIN_KM = 10.0
 HOTEL_MAX_KM = 5.0        # a named hotel farther from the base than this is the wrong area
+HOTEL_NEAR_KM = 2.0       # closer than this, the price matters more than the way
+HOTELS_OFFERED = 14       # names in a prompt
 MIN_NIGHTS = 2
 KMEANS_ITERS = 10
 
@@ -196,8 +199,51 @@ def pick_hotel(base: dict, hotels: list[dict]) -> dict:
     return {"name": None, "lat": round(base["lat"], 6), "lon": round(base["lon"], 6)}
 
 
+def hotel_candidates(
+    hotels: list[dict], centre: tuple[float, float], skip: dict | set = frozenset(), count: int = HOTELS_OFFERED,
+    cheap: bool = False,
+) -> list[dict]:
+    """Real hotels to offer the Interest Agent, [{..., km}]: simple and better places in turns, the
+    closest first, so there is a choice of prices. `cheap` starts with the simple ones and leaves out
+    four stars and more."""
+    near = [{**h, "km": round(haversine_km(centre, (h["lat"], h["lon"])), 1)} for h in hotels]
+    near = sorted(
+        (h for h in near if h["km"] <= HOTEL_MAX_KM and h["name"].casefold() not in skip
+         and not (cheap and (h.get("stars") or 0) >= 4)),
+        key=lambda h: h["km"],
+    )
+    simple = [h for h in near if h.get("kind") in ("hostel", "guest_house") or (h.get("stars") or 9) <= 2]
+    better = [h for h in near if h not in simple]
+    pairs = zip_longest(simple, better) if cheap else zip_longest(better, simple)
+    turns = [h for pair in pairs for h in pair if h is not None]
+    return turns[:count]
+
+
+def choose_hotel(
+    base: dict, hotels: list[dict], nightly: float | None, quotes: dict[str, float], limit: float | None
+) -> tuple[dict, float | None]:
+    """(hotel, its nightly estimate). Among the hotels the Interest Agent named with a price: the
+    first one that is close and costs no more than `limit`, otherwise the cheapest. Without one in
+    this area: the closest hotel at the city's typical price."""
+    if base.get("lat") is not None:
+        centre = (base["lat"], base["lon"])
+        known = []
+        for order, (name, price) in enumerate(quotes.items()):
+            h = next((h for h in hotels if h["name"].casefold() == name), None)
+            dist = haversine_km(centre, (h["lat"], h["lon"])) if h else HOTEL_MAX_KM + 1
+            if dist <= HOTEL_MAX_KM:
+                known.append((int(dist / HOTEL_NEAR_KM), order, price, h))
+        if known:
+            fitting = [k for k in known if limit is None or k[2] <= limit]
+            _, _, price, h = min(fitting, key=lambda k: k[:2]) if fitting else min(known, key=lambda k: k[2])
+            return {"name": h["name"], "lat": h["lat"], "lon": h["lon"]}, price
+    hotel = pick_hotel(base, hotels)
+    return hotel, quotes.get((hotel["name"] or "").casefold(), nightly)
+
+
 def build_stays(
-    bases: list[dict], hotels: list[dict], start: date, num_days: int, nightly: float | None, rooms: int
+    bases: list[dict], hotels: list[dict], start: date, num_days: int, nightly: float | None, rooms: int,
+    quotes: dict[str, float] | None = None, limit: float | None = None,
 ) -> list[dict]:
     """One stay per base. Base A's nights end the morning base B's first day starts."""
     stays = []
@@ -208,12 +254,13 @@ def build_stays(
         nights = (check_out - check_in).days
         if nights <= 0:
             continue
-        total = round((nightly or 0) * nights * rooms, 2)
+        hotel, price = choose_hotel(b, hotels, nightly, quotes or {}, limit)
+        total = round((price or 0) * nights * rooms, 2)
         stays.append({
-            **pick_hotel(b, hotels),
+            **hotel,
             "from_day": b["from_day"], "to_day": b["to_day"],
             "nights": nights, "check_in": str(check_in), "check_out": str(check_out),
-            "nightly_est": round(nightly, 2) if nightly else None, "total": total,
+            "nightly_est": round(price, 2) if price else None, "total": total,
         })
     return stays
 

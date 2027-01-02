@@ -115,9 +115,23 @@ async def test_hotels_are_named_unique_and_cached(monkeypatch):
     ])
     hotels = await places.fetch_hotels(CENTER)
     assert [h["name"] for h in hotels] == ["Hotel A", "Hotel B"]
+    assert (hotels[0]["kind"], hotels[0]["stars"]) == ("hotel", None)
     await places.fetch_hotels(CENTER)
     assert seen["requests"] == 1
-    assert seen["params"][0]["categories"] == "accommodation.hotel"
+    assert seen["params"][0]["categories"] == "accommodation.hotel,accommodation.hostel,accommodation.guest_house"
+
+
+def test_hotels_carry_what_tells_their_price():
+    def place(name, **raw):
+        return {"properties": {"name": name, "lat": 41.9, "lon": 12.5, "datasource": {"raw": raw}}}
+
+    hotels = places.pick_hotels([
+        place("Grand", tourism="hotel", stars="5S"), place("Bunk", tourism="hostel"),
+        place("Pia", tourism="guest_house", stars="2.5"), place("Odd", tourism="motel", stars="yes"),
+    ])
+    assert [(h["kind"], h["stars"]) for h in hotels] == [
+        ("hotel", 5), ("hostel", None), ("guest_house", 2), ("hotel", None),
+    ]
 
 
 async def test_no_api_key_makes_no_requests(monkeypatch):
