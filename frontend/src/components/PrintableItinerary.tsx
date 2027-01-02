@@ -1,9 +1,10 @@
+import { Fragment } from "react";
 import { useT } from "../i18n";
 import { assumedTimes, EVENT_ICONS, eventText, fill, isV2, lodgingTotal, placeLabel, transferText } from "../lib/lodging";
 import { shortDate, tripDates } from "../lib/tripSummary";
 import type { DayEvent, Itinerary, Trip } from "../types";
 import { inOtherCurrencies, useRates } from "../useRates";
-import { weatherText } from "../weather";
+import { skyText } from "../weather";
 
 interface Props {
   trip: Trip;
@@ -66,9 +67,9 @@ export default function PrintableItinerary({ trip, itinerary }: Props) {
         <div key={d.day} className="mb-3" style={{ breakInside: "avoid" }}>
           <h2 className="border-b border-black pb-1 text-base font-bold">
             {t.day} {d.day}, {shortDate(d.date, t)}
-            {d.weather && (
+            {(d.weather || d.sunset) && (
               <span className="ml-2 text-xs font-normal">
-                {weatherText(d.weather, t)}
+                {skyText(d, t)}
               </span>
             )}
           </h2>
@@ -81,17 +82,21 @@ export default function PrintableItinerary({ trip, itinerary }: Props) {
                 </tr>
               )}
               {d.items.map((i, idx) => (
-                <tr key={i.name} className="border-b border-gray-300">
+                <Fragment key={i.name}>
+                {i.evening && !d.items[idx - 1]?.evening && (d.events ?? []).filter((e) => e.at === "evening").map((e, k) => eventRow(e, `v${k}`))}
+                <tr className="border-b border-gray-300">
                   <td className="w-6 py-1 text-xs">{idx + 1}.</td>
                   <td className="w-14 py-1 text-xs">{i.start_time}</td>
                   <td className="py-1">{i.name}</td>
                   <td className="w-20 py-1 text-xs">
+                    {i.evening && `${t.evening}, `}
                     {t.categories[i.category as keyof typeof t.categories] ?? i.category}
                   </td>
                   <td className="w-20 py-1 text-right text-xs">
                     {i.est_cost} {trip.currency}
                   </td>
                 </tr>
+                </Fragment>
               ))}
               {(d.events ?? []).filter((e) => e.at === "end").map((e, k) => eventRow(e, `e${k}`))}
             </tbody>

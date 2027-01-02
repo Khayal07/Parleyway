@@ -93,6 +93,8 @@ export function eventText(e: DayEvent, t: Translation): string {
       });
     case "bag_pickup":
       return fill(ev.bag_pickup, { place });
+    case "free_time":
+      return fill(ev.free_time, { place, until: e.until ?? "—" });
     case "departure":
       return e.to_type
         ? fill(ev.departure, { to: placeLabel(e.to, e.to_type, t), by: e.airport_by ?? "—", flight: e.flight ?? "—" })
@@ -137,5 +139,6 @@ export const EVENT_ICONS: Record<DayEvent["kind"], string> = {
   check_out: "⌂",
   hotel_change: "⇄",
   bag_pickup: "⌂",
+  free_time: "⌂",
   departure: "✈",
 };

@@ -4,6 +4,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useT } from "../../i18n";
 import { clock, type Row } from "../../lib/daybook";
 import { money } from "../../lib/money";
+import Icon from "../Icon";
 import PoiThumb from "../PoiThumb";
 
 // The id of a stop while it is dragged; without a name it stands for the day itself. The number tells
@@ -80,7 +81,14 @@ export default function StopRow({ row, n, day, currency, current, editable, savi
       )}
       <span className="what">
         <button type="button" title={t.showOnMap}>{item.name}</button>
-        <small>{row.note}</small>
+        <small>
+          {item.evening && (
+            <>
+              <Icon name="moon" size={16} /> {t.evening},{" "}
+            </>
+          )}
+          {row.note}
+        </small>
       </span>
       <RowText row={row} currency={currency} />
       {current && (

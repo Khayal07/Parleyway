@@ -59,15 +59,19 @@ export interface ItineraryItem {
   wiki?: string | null;
   // The user's own words for a place they asked for; such a stop is never dropped
   must_visit?: string;
+  // The light stop after dark: what it is and the earliest time it makes sense
+  evening?: { kind: string; from: string };
 }
 
 export type PlaceType = "airport" | "hotel" | "center" | "stop";
 
 // A fixed step of the day (not a stop): airport transfer, check-in, hotel change, ...
 export interface DayEvent {
-  kind: "arrival" | "bag_drop" | "check_in" | "check_out" | "bag_pickup" | "hotel_change" | "departure";
-  at: "start" | "end";
+  kind: "arrival" | "bag_drop" | "check_in" | "check_out" | "bag_pickup" | "hotel_change" | "free_time" | "departure";
+  // "evening": between the last stop of the day and the evening stop
+  at: "start" | "evening" | "end";
   time: string;
+  until?: string; // free time: when they leave for the evening stop
   // A flight soon after midnight: this step happens the evening before
   previous_day?: boolean;
   place?: string | null;
@@ -93,6 +97,8 @@ export interface ItineraryDay {
     t_min: number | null;
     precip: number | null;
   } | null;
+  // In the time of the city; not in older plans
+  sunset?: string;
   // Only in plans with hotel bases: index into lodging.stays, and the day's fixed steps
   base?: number | null;
   events?: DayEvent[];

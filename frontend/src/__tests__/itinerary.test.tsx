@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import App from "../App";
 import Timetable from "../components/trip/Timetable";
 import { translations } from "../i18n";
-import { buildDays, clockHours } from "../lib/daybook";
+import { buildDays, clockHours, momentOf } from "../lib/daybook";
 import PrintableItinerary from "../components/PrintableItinerary";
 import type { DayEvent, Itinerary, LodgingV2 } from "../types";
 import { fakeApi, item, plan, reply, signedIn, trip } from "./helpers";
@@ -209,6 +209,65 @@ const lodging: LodgingV2 = {
 const departure: DayEvent = { kind: "departure", at: "end", time: "21:25", previous_day: true, flight: "00:40" };
 const night: Itinerary = { ...plan(item("Colosseo")), lodging };
 night.days = [{ ...night.days[0], events: [departure], weather: { code: 3, t_max: null, t_min: null, precip: 43 } }];
+
+const evening: Itinerary = {
+  ...plan(
+    item("Colosseo", { lat: 41.89 }),
+    item("Navona", { lat: 41.91, start_time: "18:00", est_cost: 0, evening: { kind: "square", from: "18:00" } }),
+  ),
+  lodging: { ...lodging, departure: null },
+};
+evening.days[0] = {
+  ...evening.days[0],
+  sunset: "16:55",
+  events: [{ kind: "free_time", at: "evening", time: "10:50", until: "17:40", place: "Hotel Roma" }],
+};
+
+describe("an evening stop", () => {
+  test("comes after a break at the hotel, also on the map", () => {
+    const [page] = buildDays(evening, "Rome", translations.en);
+    expect(page.rows.map((r) => r.title)).toEqual(["Colosseo", "Free time", "Navona"]);
+    expect(page.rows[1]).toMatchObject({ start: 650, end: 1060, note: "Hotel Roma, until 17:40", place: "hotel-0" });
+    // hotel, Colosseo, hotel, Navona, hotel
+    expect(page.ways.map((w) => w.place)).toEqual(["1::Colosseo", "hotel-0", "1::Navona", "hotel-0"]);
+    page.ways.slice(1).forEach((w, n) => expect(w.start).toBeGreaterThanOrEqual(page.ways[n].end));
+    expect(momentOf(page, 14 * 60)).toMatchObject({ place: "hotel-0", row: { event: "free_time" } });
+  });
+
+  test("is marked in the list with the time of the sunset, and can be removed", async () => {
+    show(evening);
+    const row = screen.getByText("Navona").closest("li")!;
+    expect(row.textContent).toContain("Evening, 1 h");
+    expect(document.querySelector(".sky-note")!.textContent).toContain("sunset at 16:55");
+    fireEvent.click(screen.getByText("Free time"));
+    expect(onSelect).toHaveBeenCalledWith({ day: 1, t: 650 });
+  });
+
+  test.each([
+    ["en", ["sunset at 16:55", "Free time until 17:40, Hotel Roma", "Evening, art"]],
+    ["az", ["gün batır: 16:55".replace("gün", "günəş"), "Saat 17:40-dək boş vaxt, Hotel Roma", "Axşam, "]],
+  ])("is in the PDF (%s)", async (language, texts) => {
+    localStorage.setItem("parleyway-lang", language);
+    await openWith(evening);
+    const text = document.querySelector(".print-only")!.textContent!;
+    for (const part of texts) expect(text).toContain(part);
+    expect(text.indexOf("Colosseo")).toBeLessThan(text.indexOf("17:40"));
+    expect(text.indexOf("17:40")).toBeLessThan(text.indexOf("Navona"));
+  });
+
+  test("is in the shared trip", async () => {
+    await openShared(evening);
+    expect(document.querySelector(".plan")!.textContent).toContain("Free time");
+    expect(document.querySelector(".plan")!.textContent).toContain("Evening, 1 h");
+  });
+});
+
+async function openWith(itinerary: Itinerary) {
+  window.history.replaceState({}, "", "/?share=abc");
+  fakeApi(() => reply(trip("rome", "Rome", { itinerary })));
+  render(<App />);
+  await waitFor(() => expect(document.querySelector(".print-only")).toBeTruthy());
+}
 
 async function openShared(itinerary: Itinerary) {
   window.history.replaceState({}, "", "/?share=abc");
