@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from ..llm import prompts
 from ..llm.client import LLMResult
 from ..models import Trip
+from . import evening
 from .base import MAX_ITEMS_PER_DAY, AgentError, ask_json, same_place
 
 VALID_CATEGORIES = {"history", "nature", "food", "nightlife", "art", "shopping", "other"}
@@ -139,6 +140,22 @@ def _parse_quotes(raw, hotels: list[dict], floor: float | None) -> dict[str, flo
     return quotes
 
 
+def _parse_evenings(raw, avoid: list[str]) -> list[dict]:
+    """[{name, kind, est_cost}]. A dinner or a bar without a price is left out: its cost would be
+    missing in the plan."""
+    ideas, seen = [], set()
+    for entry in _dicts(raw):
+        item = _normalize_item(entry)
+        kind = str(entry.get("kind") or "").strip().lower()
+        if item is None or kind not in evening.KINDS or item["name"].casefold() in seen or _excluded(item, avoid):
+            continue
+        if item["est_cost"] <= 0 and evening.KINDS[kind].category in ("food", "nightlife"):
+            continue
+        seen.add(item["name"].casefold())
+        ideas.append({"name": item["name"], "kind": kind, "est_cost": item["est_cost"]})
+    return ideas
+
+
 @dataclass
 class Proposal:
     say: str
@@ -148,6 +165,7 @@ class Proposal:
     floor: float | None = None        # the cheapest one
     taxi_per_km: float | None = None
     quotes: dict[str, float] = field(default_factory=dict)  # single hotels, see _parse_quotes
+    evenings: list[dict] = field(default_factory=list)  # ideas, see _parse_evenings
 
 
 @dataclass
@@ -161,6 +179,7 @@ class Revision:
 async def propose(
     trip: Trip, num_days: int, pois: dict[str, list[dict]] | None = None, weather_text: str = "",
     arrival_text: str = "", allow_empty: bool = False, hotels: list[dict] = (), hotel_limit: float | None = None,
+    evening_text: str = "",
 ) -> Proposal:
     """The first plan, hotels with their prices and the taxi fare — one LLM call.
 
@@ -173,10 +192,10 @@ async def propose(
             trip.city, num_days, list(trip.interests or []), trip.travelers, trip.currency, trip.language,
             pois_text=prompts.poi_block(pois or {}), weather_text=weather_text,
             must_visit=must_visit, avoid=avoid, pace=trip.pace or "normal", arrival_text=arrival_text,
-            hotel_text=prompts.hotel_block(list(hotels), hotel_limit, trip.currency),
+            hotel_text=prompts.hotel_block(list(hotels), hotel_limit, trip.currency), evening_text=evening_text,
         ),
         # Longer trips need room for every day in one JSON answer
-        max_tokens=max(1500, 550 + 320 * num_days),
+        max_tokens=max(1500, 600 + 370 * num_days),
     )
     nightly, floor = _parse_hotel_nightly(data.get("hotel_nightly_est")), _parse_hotel_nightly(data.get("cheapest_room_est"))
     if nightly and floor:
@@ -189,6 +208,7 @@ async def propose(
         floor=floor,
         taxi_per_km=_parse_taxi_per_km(data.get("taxi_per_km_est")),
         quotes=_parse_quotes(data.get("hotels"), list(hotels), floor),
+        evenings=_parse_evenings(data.get("evenings"), avoid) if evening_text else [],
     )
 
 
@@ -214,10 +234,13 @@ async def revise(
     `hotels`: the real ones to choose from when the hotel was refused.
     """
     avoid = list(trip.avoid or [])
+    planned = [i["name"] for d in days for i in d["items"]]
+    taken = {name.casefold() for name in planned}
+    fresh = {cat: [p for p in found if p["name"].casefold() not in taken] for cat, found in (pois or {}).items()}
     data, llm = await ask_json(
         prompts.INTEREST_SYSTEM,
         prompts.interest_revise(
-            trip.city, trip.currency, objections, trip.language, pois_text=prompts.poi_block(pois or {}),
+            trip.city, trip.currency, objections, trip.language, pois_text=prompts.poi_block(fresh), planned=planned,
             must_visit=list(trip.must_visit or []), avoid=avoid, hotels=list(hotels),
         ),
         max_tokens=900,

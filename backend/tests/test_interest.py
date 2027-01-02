@@ -158,6 +158,21 @@ async def test_replacement_finds_its_stop_when_the_day_is_wrong(monkeypatch):
     assert names == [["Street food", "Park"], ["Museum"]]
 
 
+async def test_revision_is_told_what_is_already_in_the_plan(monkeypatch):
+    seen = {}
+
+    async def fake_ask_json(system, user, max_tokens, temperature=0.7):
+        seen["user"] = user
+        return {"say": "ok", "replacements": []}, None
+
+    monkeypatch.setattr(interest, "ask_json", fake_ask_json)
+    days = [{"day": 1, "items": [make_item(name="Opera", est_cost=90), make_item(name="Pantheon")]}]
+    pois = {"history": [{"name": "Pantheon", "lat": 1, "lon": 1}, {"name": "Forum", "lat": 1, "lon": 1}]}
+    await interest.revise(make_trip(), days, [{"day": 1, "name": "Opera", "reason": "too expensive"}], pois)
+    assert "do NOT suggest these: Opera; Pantheon." in seen["user"]
+    assert "history: Forum\n" in seen["user"]
+
+
 def test_parse_hotel_nightly():
     assert interest._parse_hotel_nightly(85.5) == 85.5
     assert interest._parse_hotel_nightly("120") == 120.0

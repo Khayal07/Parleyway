@@ -30,6 +30,8 @@ DAY_START_MIN = 9 * 60 + 30
 DAY_END_MIN = 21 * 60 + 30
 NIGHTLIFE_FROM_MIN = 19 * 60
 NIGHT_END_MIN = 24 * 60   # a day that ends in a bar or a club
+EVENING_END_MIN = 22 * 60 + 30  # back at the hotel after another evening stop
+BREAK_MIN = 60            # free time before the evening
 ITEM_GAP_MIN = 20
 DEFAULT_TRAVEL_MIN = 30
 DEPLANE_MIN = 45          # landing → out of the airport
@@ -350,6 +352,16 @@ class Context:
         return None
 
 
+def flights(times: dict, num_days: int) -> Context:
+    """Only the flight times, for questions that come before the hotels are known."""
+    return Context(
+        num_days=num_days,
+        arrival=to_min(times["arrival"]) if times["arrival"] else None,
+        departure=to_min(times["departure"]) if times["departure"] else None,
+        airport=None, stays=[], transfers=[], center=None,
+    )
+
+
 def context(lodging: dict | None, num_days: int) -> Context | None:
     """None for old itineraries (no 'stays'): they keep the old 09:30 schedule."""
     if not lodging or "stays" not in lodging:
@@ -461,12 +473,36 @@ def _end_of_last_day(ctx: Context, day_no: int, tl: Timeline) -> None:
     tl.events.append(event)
 
 
+def _start_evening(
+    tl: Timeline, item: dict, t: int, prev: tuple[float, float] | None, anchor: tuple[float, float] | None,
+    hotel: str | None, first: bool,
+) -> tuple[int, int]:
+    """(start of the evening stop, minutes on the way). The travellers go back to the hotel, have a
+    break there and leave in time; when nothing comes before it, the day simply starts with it."""
+    c, back = _coords(item), 0
+    if not first:
+        if anchor:
+            back = travel_minutes(prev, anchor) if prev else 0
+            t += back
+            prev = anchor
+        rest = t
+        t += BREAK_MIN
+    leg = travel_minutes(prev, c) if (prev and c) else 0
+    start = max(to_min(item["evening"]["from"]), t + leg)
+    start += -start % 5  # nobody meets at 18:13
+    if not first:
+        tl.events.append(_event("free_time", "evening", rest, until=fmt(start - leg), place=hotel))
+    return start, back + leg
+
+
 def simulate_day(ctx: Context | None, day_no: int, items: list[dict]) -> Timeline:
     """Timeline of one day. Without a context: the old 09:30 day, no hotel."""
-    ordered = sorted(items, key=lambda i: i["category"] == "nightlife")
+    ordered = sorted(items, key=lambda i: (bool(i.get("evening")), i["category"] == "nightlife"))
     tl = Timeline(items=ordered, starts=[])
     if ordered and ordered[-1]["category"] == "nightlife":
         tl.limit = NIGHT_END_MIN
+    elif ordered and ordered[-1].get("evening"):
+        tl.limit = EVENING_END_MIN
     t, anchor = DAY_START_MIN, None
     last_day = ctx is not None and day_no == ctx.num_days and ctx.departure is not None
     if ctx is not None:
@@ -478,7 +514,11 @@ def simulate_day(ctx: Context | None, day_no: int, items: list[dict]) -> Timelin
     prev = anchor
     for idx, item in enumerate(ordered):
         c = _coords(item)
-        if idx == 0:
+        if item.get("evening") and not (idx and ordered[idx - 1].get("evening")):
+            hotel = ctx.stays[tl.base]["name"] if tl.base is not None else None
+            start, leg = _start_evening(tl, item, t, prev, anchor, hotel, first=idx == 0)
+            t = start - leg
+        elif idx == 0:
             leg = travel_minutes(anchor, c) if (anchor and c) else 0
         else:
             leg = travel_minutes(prev, c) if (prev and c) else DEFAULT_TRAVEL_MIN

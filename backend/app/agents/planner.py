@@ -10,7 +10,8 @@ from .base import ask_text
 
 
 def build_schedule(
-    trip: Trip, days: list[dict], weather: list[dict | None] | None = None, lodging: dict | None = None
+    trip: Trip, days: list[dict], weather: list[dict | None] | None = None, lodging: dict | None = None,
+    sunsets: list[str | None] | None = None,
 ) -> tuple[list[dict], float]:
     """Hər günə başlama vaxtları verir; gecə həyatı günün sonuna keçirilir.
 
@@ -28,6 +29,8 @@ def build_schedule(
             "day": d["day"], "date": str(current_date), "items": out,
             "weather": weather[idx] if weather and idx < len(weather) else None,
         }
+        if sunsets and idx < len(sunsets) and sunsets[idx]:
+            day["sunset"] = sunsets[idx]
         if ctx is not None:
             day["base"] = tl.base
             day["events"] = tl.events
@@ -63,7 +66,9 @@ async def summary_message(
     if not any(d["items"] for d in schedule):
         return template_message(trip, schedule, total_cost, lodging), None
     compact = "; ".join(
-        f"Day {d['day']}: " + ", ".join(i["name"] for i in d["items"]) for d in schedule
+        f"Day {d['day']}: " + ", ".join(
+            f"{i['start_time']} {i['name']}" + (" (evening)" if i.get("evening") else "") for i in d["items"]
+        ) + ("" if d["items"] else "only the flight and the hotel, as it should be") for d in schedule
     )
     over = total_cost - float(trip.budget)
     verdict = (

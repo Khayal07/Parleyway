@@ -32,8 +32,11 @@ def _coords(item: dict) -> tuple[float, float] | None:
 
 
 def _hardest_stop(day: dict, ctx) -> dict | None:
-    """The stop to give up when a day is too long: the farthest from the hotel (or from the others),
-    the longest one when no place could be located. Must-visit places only when nothing else is left."""
+    """The stop to give up when a day is too long: the evening one, which is an extra, then the farthest from
+    the hotel (or from the others), the longest one when no place could be located. Must-visit places only when nothing else is left."""
+    extra = [i for i in day["items"] if i.get("evening")]
+    if extra:
+        return extra[-1]
     items = [i for i in day["items"] if not i.get("must_visit")] or day["items"]
     located = [(i, _coords(i)) for i in items if _coords(i)]
     anchor = ctx.anchor(day["day"])
@@ -47,15 +50,19 @@ def check(days: list[dict], lang: str, ctx) -> tuple[bool, list[dict], list[dict
     """(uyğundur?, günlük statistika, etirazlar).
 
     A day runs hotel → stops → hotel with the same breaks and travel times as the final schedule,
-    plus the airport and hotel-change legs, and must fit that day's own time window.
+    plus the airport and hotel-change legs, and must fit that day's own time window. An evening
+    stop counts with its way from and back to the hotel; `back` is when that day is over.
     `ctx` is a bases.Context.
     """
-    from .bases import simulate_day  # bases imports this module
+    from .bases import fmt, simulate_day  # bases imports this module
 
     objections, stats = [], []
     for d in days:
         tl = simulate_day(ctx, d["day"], d["items"])
-        stats.append({"day": d["day"], "travel_min": tl.travel_min, "active_min": tl.active_min})
+        stats.append({
+            "day": d["day"], "travel_min": tl.travel_min, "active_min": tl.active_min,
+            "back": fmt(tl.end) if any(i.get("evening") for i in d["items"]) else None,
+        })
         stop = None if tl.fits else _hardest_stop(d, ctx)
         if stop is None:
             continue
@@ -89,7 +96,11 @@ def approval_message(stats: list[dict], lang: str = "en") -> str:
         prompts.msg(lang, "logistics_day_part", day=s["day"], hours=round((s["travel_min"] + s["active_min"]) / 60, 1))
         for s in stats
     )
-    return prompts.msg(lang, "logistics_ok", parts=parts)
+    text = prompts.msg(lang, "logistics_ok", parts=parts)
+    evenings = ", ".join(
+        prompts.msg(lang, "logistics_evening_part", day=s["day"], time=s["back"]) for s in stats if s.get("back")
+    )
+    return f'{text} {prompts.msg(lang, "logistics_evenings", parts=evenings)}' if evenings else text
 
 
 def objection_template(objections: list[dict], lang: str = "en") -> str:

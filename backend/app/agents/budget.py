@@ -105,7 +105,8 @@ def smallest_budget(trip: Trip, days: list[dict], lodging: dict | None) -> float
     least = lodging["total"] if lodging else 0.0
     for d in days:
         must = [i["est_cost"] for i in d["items"] if i.get("must_visit")]
-        least += (sum(must) if must else min((i["est_cost"] for i in d["items"]), default=0)) * trip.travelers
+        rest = [i["est_cost"] for i in d["items"] if not i.get("evening")]  # the evening can be a free walk
+        least += (sum(must) if must else min(rest, default=0)) * trip.travelers
     step = 10 if least < 2000 else 50
     return float(ceil(round(least, 2) / step) * step)
 
@@ -144,7 +145,7 @@ def check(
     replaceable = sorted(
         (
             (d["day"], i) for d in days for i in d["items"]
-            if i["est_cost"] > MIN_TARGET_COST and not i.get("must_visit")
+            if i["est_cost"] > MIN_TARGET_COST and not i.get("must_visit") and not i.get("evening")
         ),
         key=lambda x: -x[1]["est_cost"],
     )

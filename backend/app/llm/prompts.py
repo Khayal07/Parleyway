@@ -5,7 +5,7 @@ messages are generated in the trip's language. Static template messages live in
 MESSAGES with az/en variants.
 """
 
-LANG_NAMES = {"az": "Azerbaijani", "en": "English"}
+LANG_NAMES = {"az": "Azerbaijani (Azərbaycan dili, Latin letters, not Turkish)", "en": "English"}
 
 
 def _lang_name(lang: str) -> str:
@@ -82,6 +82,30 @@ def hotel_block(hotels: list[dict], limit: float | None, currency: str) -> str:
     )
 
 
+def evening_block(count: int, spots: list[dict], harsh_days: list[int], interests: list[str]) -> str:
+    """Asks for light things to do after dark; "" when no evening is free."""
+    if count <= 0:
+        return ""
+    wishes = {i.lower() for i in interests}
+    extra = []
+    if "nightlife" in wishes:
+        extra.append(f"at least {(count + 1) // 2} of them bars or live music, with what an evening there really costs")
+    if "food" in wishes:
+        extra.append("at least one dinner place")
+    if harsh_days:
+        days = ", ".join(map(str, harsh_days))
+        extra.append(f"at least {min(len(harsh_days) + 1, count)} indoor ones (dinner, cafe, arcade) because of rain or cold on day(s) {days}")
+    names = "; ".join(f'{s["name"]} ({s["kind"]})' for s in spots)
+    return (
+        f'EVENINGS: in "evenings" suggest {count} light places for after dark, close to the centre: lit-up squares, '
+        "old town streets, riverside or seaside walks, bridges, viewpoints"
+        + ("; " + "; ".join(extra) if extra else "") + "; the others free. Each must be open and pleasant in the dark: no museums, "
+        "churches or ruins, and a park only if it stays open at night. None of them may also be in \"days\". "
+        "\"days\" is for the daytime: no bars or clubs there.\n"
+        + (f"Real places nearby: {names}.\n" if names else "")
+    )
+
+
 # Flight times that shape the first and the last day; the timetable in agents/bases.py uses them too
 AIRPORT_BEFORE_MIN = 150  # be at the airport 2.5 h before the flight
 LATE_ARRIVAL = "18:00"
@@ -121,13 +145,17 @@ def interest_propose(
     city: str, num_days: int, interests: list[str], travelers: int, currency: str, lang: str,
     pois_text: str = "", weather_text: str = "",
     must_visit: list[str] | None = None, avoid: list[str] | None = None, pace: str = "normal",
-    arrival_text: str = "", hotel_text: str = "",
+    arrival_text: str = "", hotel_text: str = "", evening_text: str = "",
 ) -> str:
     ints = ", ".join(interests) if interests else "general"
     hotels = '"hotels": [{"name": "...", "nightly_est": <number>}], ' if "Real hotels" in hotel_text else ""
+    evenings = (
+        '"evenings": [{"name": "...", "kind": "square|street|riverside|bridge|fountain|viewpoint|park|arcade|cafe|dinner|'
+        f'music|bar", "est_cost": <per person, {currency}, 0 if free>}}], ' if evening_text else ""
+    )
     return (
         f"City: {city}. Days: {num_days}. Interests: {ints}. Travelers: {travelers}.\n"
-        + pois_text + weather_text + arrival_text + hotel_text
+        + pois_text + weather_text + arrival_text + hotel_text + evening_text
         + must_visit_block(must_visit or []) + avoid_block(avoid or [])
         + PACE_LINES.get(pace, PACE_LINES["normal"]) +
         '"name" must be ONLY the official original name of the place (local language/English, findable on '
@@ -138,7 +166,7 @@ def interest_propose(
         'JSON: {"say": "...", "days": [{"day": 1, "items": '
         '[{"name": "...", "category": "history|nature|food|nightlife|art|shopping|other", '
         f'"est_cost": <per person, {currency}>, "duration_min": <int>, "lat": <approx>, "lon": <approx>}}]}}], '
-        + hotels +
+        + evenings + hotels +
         f'"hotel_nightly_est": <typical mid-range double room per night in {city}, {currency}, number>, '
         f'"cheapest_room_est": <lowest real price of a private double room in {city} on these dates, whatever the '
         f'budget, {currency}, number>, '
@@ -149,6 +177,7 @@ def interest_propose(
 def interest_revise(
     city: str, currency: str, objections: list[dict], lang: str, pois_text: str = "",
     must_visit: list[str] | None = None, avoid: list[str] | None = None, hotels: list[dict] | None = None,
+    planned: list[str] | None = None,
 ) -> str:
     places = [o for o in objections if not o.get("hotel")]
     lines = "\n".join(
@@ -172,8 +201,9 @@ def interest_revise(
         + ("" if places else 'No place was refused: "replacements" is an empty list.\n') +
         "For EACH objected place suggest 1 alternative on the SAME day with a similar interest "
         "(matching the request: cheaper or closer).\n"
+        + (f"Already in the plan, do NOT suggest these: {'; '.join(planned)}.\n" if planned else "") +
         '"name" must be ONLY the official original name (local/English), no extra words.\n'
-        f'"say" must be 1-2 sentences in {_lang_name(lang)}.\n'
+        f'"say" must be 1-2 sentences in {_lang_name(lang)}. Nothing about what you cannot check: the user knows that prices are estimates.\n'
         'JSON: {"say": "...", "replacements": [{"day": 1, "replace": "old place name", '
         '"item": {"name": "...", "category": "...", "est_cost": ' + f"<per person, {currency}>"
         + ', "duration_min": <int>, "lat": <approx>, "lon": <approx>}}]' + hotel_json + "}"
@@ -212,6 +242,11 @@ MESSAGES = {
         "budget_reason": "too expensive ({cost} {cur} per person) — need an alternative up to ~{target} {cur}",
         "budget_obj_template": "Total cost {total} {cur} exceeds the budget ({budget} {cur}). {items}",
         "logistics_ok": "Logistics check: every day fits a realistic schedule ({parts}). Approved.",
+        "logistics_evenings": "The evenings fit too, with a break before and the way back to the hotel: {parts}.",
+        "logistics_evening_part": "day {day} back by {time}",
+        "evenings": "For the evenings: {items}.",
+        "evening_part": "day {day} {name} at {time}",
+        "no_evening": "I found no suitable place for the evening of day {days}.",
         "logistics_day_part": "day {day}: ~{hours}h",
         "max_rounds": "Maximum negotiation rounds reached — continuing with the current plan.",
         "out_of_time": "Planning is taking too long — continuing with the current plan.",
@@ -263,6 +298,11 @@ MESSAGES = {
         "budget_reason": "bahalıdır ({cost} {cur} adambaşı) — ~{target} {cur}-dək alternativ lazımdır",
         "budget_obj_template": "Ümumi xərc {total} {cur} büdcəni ({budget} {cur}) aşır. {items}",
         "logistics_ok": "Logistika yoxlanışı: bütün günlər real vaxta sığır ({parts}). Təsdiqləyirəm.",
+        "logistics_evenings": "Axşamlar da sığır, əvvəlində fasilə və otelə qayıdış nəzərə alınıb: {parts}.",
+        "logistics_evening_part": "gün {day} {time}-dək oteldə",
+        "evenings": "Axşamlar üçün: {items}.",
+        "evening_part": "gün {day} {name}, saat {time}",
+        "no_evening": "Axşam üçün uyğun yer tapmadım: gün {days}.",
         "logistics_day_part": "gün {day}: ~{hours} saat",
         "max_rounds": "Maksimum danışıq raundu keçildi — hazırkı planla davam edilir.",
         "out_of_time": "Planlaşdırma çox uzanır — hazırkı planla davam edilir.",

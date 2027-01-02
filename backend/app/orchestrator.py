@@ -9,11 +9,12 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .agents import bases, budget, interest, logistics, planner
+from .agents import bases, budget, evening, interest, logistics, planner
 from .agents.base import same_place
 from .agents.logistics import haversine_km
 from .config import settings
@@ -22,11 +23,12 @@ from .llm import prompts
 from .llm.client import LLMError, LLMResult
 from .llm.prompts import msg
 from .models import AgentMessage, Itinerary, Trip
-from .services.geocode import geocode, geocode_near
-from .services.places import fetch_airport, fetch_hotels
+from .services.geocode import find_place, geocode, geocode_near
+from .services.places import fetch_airport, fetch_evening_spots, fetch_hotels
 from .services.poi import fetch_pois
 from .services.rates import get_rates
-from .services.weather import get_daily
+from .services.sun import sunset
+from .services.weather import get_daily, get_zone
 
 logger = logging.getLogger("parleyway.orchestrator")
 
@@ -140,6 +142,10 @@ class Run:
     quotes: dict[str, float] = field(default_factory=dict)  # a hotel keeps the first price it was given
     hotel_floor: float | None = None
     cheapest_found: bool = False  # the Interest Agent could not name a cheaper hotel
+    evening_places: list[dict] = field(default_factory=list)  # from the map
+    spots: list[evening.Spot] = field(default_factory=list)  # all places an evening can go to
+    about_evenings: list[evening.Day] = field(default_factory=list)
+    told_evenings: list = field(default_factory=list)  # what the chat already says about them
     told_over: bool = False  # the Budget Agent has said that nothing cheaper can help
 
     @property
@@ -230,12 +236,25 @@ async def _look_around(run: Run) -> tuple[dict | None, list[dict], list[dict | N
         return None, [], [None] * num_days
 
     # Açar yoxdursa və ya xəta olsa hər biri boş qalır, plan onsuz davam edir
-    run.pois, airport, hotels, weather = await asyncio.gather(
-        fetch_pois(run.center, list(trip.interests or [])),
+    async def places() -> tuple[dict, list[dict]]:
+        # One after the other: the free Geoapify plan allows 5 requests per second
+        found = await fetch_pois(run.center, list(trip.interests or []))
+        return found, await fetch_evening_spots(run.center)
+
+    (run.pois, run.evening_places), airport, hotels, weather, zone = await asyncio.gather(
+        places(),
         fetch_airport(run.center),
         fetch_hotels(run.center),
         get_daily(*run.center, trip.start_date, trip.end_date),
+        get_zone(*run.center),
     )
+    run.about_evenings = [
+        evening.Day(
+            sunset=sunset(*run.center, trip.start_date + timedelta(days=n), zone),
+            harsh=is_rainy(w) or evening.is_cold(w),
+        )
+        for n, w in zip(range(num_days), [*weather, *[None] * num_days])
+    ]
     if run.pois:
         await run.note("poi_found", n=sum(len(v) for v in run.pois.values()), city=trip.city)
     parts = ", ".join(
@@ -261,6 +280,9 @@ async def _first_plan(run: Run, airport: dict | None, hotels: list[dict], weathe
         if times["assumed"][side]:
             await run.note(f"assumed_{side}", time=times[side])
 
+    free_evenings = [d for d in range(1, num_days + 1) if evening.wanted(bases.flights(times, num_days), d)]
+    harsh = [d for d in free_evenings if run.center and run.about_evenings[d - 1].harsh]
+
     # Otel və taksi təxmini eyni çağırışdan gəlir — əlavə LLM xərci yoxdur
     limit = await _first_hotel_limit(run, airport, times)
     offer = await interest.propose(
@@ -269,6 +291,10 @@ async def _first_plan(run: Run, airport: dict | None, hotels: list[dict], weathe
         allow_empty=not bases.has_free_time(times, num_days),
         hotels=bases.hotel_candidates(hotels, run.center) if run.center and limit is not None else [],
         hotel_limit=limit,
+        evening_text=prompts.evening_block(
+            len(free_evenings) + 2 if free_evenings and run.center else 0, run.evening_places, harsh,
+            list(trip.interests or []),
+        ),
     )
     days, run.quotes, run.hotel_floor = offer.days, dict(offer.quotes), offer.floor
     await run.note_fallback("interest", 0, offer.llm)
@@ -289,7 +315,8 @@ async def _first_plan(run: Run, airport: dict | None, hotels: list[dict], weathe
     days = await _fit(run, 0, days)
     if not any(d["items"] for d in days):
         await run.note("no_free_time")
-    return days
+    run.spots = await _evening_spots(run, offer.evenings)
+    return await _evenings(run, 0, days)
 
 
 async def _first_hotel_limit(run: Run, airport: dict | None, times: dict) -> float | None:
@@ -362,6 +389,47 @@ async def _rebook(run: Run, round_no: int, quotes: dict[str, float]) -> None:
 async def _locate(run: Run, days: list[dict]) -> None:
     _apply_poi_coords(days, run.pois)
     await _geocode_days(days, run.trip.city, run.center)
+
+
+async def _evening_spots(run: Run, ideas: list[dict]) -> list[evening.Spot]:
+    """The Interest Agent's ideas that are on the map, then the free places the map has itself."""
+    known = {p["name"].casefold(): {**p, "type": p["kind"]} for p in run.evening_places}
+    spots = []
+    for order, idea in enumerate(ideas):
+        found = known.get(idea["name"].casefold()) or await find_place(idea["name"], run.center)
+        spot = evening.spot_from(idea, found, order)
+        if spot is not None:
+            spots.append(spot)
+    return spots + [evening.spot_from_map(p) for p in run.evening_places]
+
+
+async def _evenings(run: Run, round_no: int, days: list[dict]) -> list[dict]:
+    """Gives every full day a light evening stop, and says which when that is news."""
+    if not run.about_evenings:  # the city was not found: no map, no sunset
+        return days
+    trip, lang = run.trip, run.trip.language
+    wishes = evening.Wishes(
+        interests=[i.lower() for i in trip.interests or []], avoid=list(trip.avoid or []),
+        pace=trip.pace or "normal", travelers=trip.travelers,
+    )
+    money = float(trip.budget) - budget.total_cost(trip, days, run.lodging)
+    days, without = evening.add(days, run.ctx, run.spots, run.about_evenings, wishes, money, trip.start_date)
+    parts = []
+    for d in days:
+        line = bases.simulate_day(run.ctx, d["day"], d["items"])
+        parts += [
+            msg(lang, "evening_part", day=d["day"], name=i["name"], time=bases.fmt(t))
+            for i, t in zip(line.items, line.starts) if i.get("evening")
+        ]
+    if [parts, without] != run.told_evenings:
+        run.told_evenings = [parts, without]
+        text = " ".join(filter(None, [
+            parts and msg(lang, "evenings", items="; ".join(parts)),
+            without and msg(lang, "no_evening", days=", ".join(map(str, without))),
+        ]))
+        if text:
+            await run.say("interest", round_no, "info", text, {"days": days})
+    return days
 
 
 async def _hotels_near(base_list: list[dict], center: tuple[float, float] | None) -> list[dict]:
@@ -461,13 +529,13 @@ async def _negotiate(run: Run, days: list[dict]) -> list[dict]:
         if answer is None:
             await run.note("revise_failed", round_no)
             return days
-        days = answer.days
+        days = evening.strip(answer.days)  # chosen anew below, with the money that is left then
         await run.note_fallback("interest", round_no, answer.llm)
-        await run.say("interest", round_no, "revision", answer.say, {"days": days})
+        await run.say("interest", round_no, "revision", answer.say, {"days": answer.days})
         if any(o.get("hotel") for o in objections):
             await _rebook(run, round_no, answer.quotes)
         await _locate(run, days)
-        days = await _fit(run, round_no, days)
+        days = await _evenings(run, round_no, await _fit(run, round_no, days))
     return days
 
 
@@ -492,7 +560,7 @@ async def _revise(
 async def _settle(run: Run, days: list[dict]) -> list[dict]:
     """After the talks the code has the last word: days that are too long and plans over budget
     lose stops, and the user is told which."""
-    days, too_long = logistics.trim(days, run.ctx)
+    days, too_long = logistics.trim(evening.strip(days), run.ctx)
     if too_long:
         await run.note("trimmed_time", 99, items=", ".join(too_long))
     days, too_expensive = budget.trim(run.trip, days, run.lodging)
@@ -507,7 +575,7 @@ async def _settle(run: Run, days: list[dict]) -> list[dict]:
     missing = await _missing_must_visits(run, days)
     if missing:
         await run.note("must_missing", 99, items=", ".join(missing))
-    return days
+    return await _evenings(run, 99, days)  # whatever was left out may have made room for one
 
 
 async def _missing_must_visits(run: Run, days: list[dict]) -> list[str]:
@@ -528,7 +596,10 @@ async def _missing_must_visits(run: Run, days: list[dict]) -> list[str]:
 async def _finish(run: Run, days: list[dict], weather: list[dict | None]) -> None:
     """Planner: yekun cədvəl. It is saved before the closing words: a slow model must not lose it."""
     trip, lodging = run.trip, run.lodging
-    schedule, total_cost = planner.build_schedule(trip, days, weather=weather, lodging=lodging)
+    schedule, total_cost = planner.build_schedule(
+        trip, days, weather=weather, lodging=lodging,
+        sunsets=[bases.fmt(e.sunset) if e.sunset is not None else None for e in run.about_evenings],
+    )
     run.session.add(Itinerary(trip_id=trip.id, days=schedule, total_cost=total_cost, lodging=lodging))
     await run.session.commit()
     try:

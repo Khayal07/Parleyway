@@ -60,6 +60,15 @@ def patched(monkeypatch):
     async def fake_get_daily(lat, lon, start, end):
         return [{"code": 61, "t_max": 24, "t_min": 15, "precip": 70}, None]
 
+    async def fake_spots(center):
+        return []
+
+    async def fake_find_place(name, center):
+        return None
+
+    async def fake_zone(lat, lon):
+        return "Europe/Rome"
+
     async def fake_rates(base):
         return {"USD": 1.1, "AZN": 1.9}
 
@@ -79,6 +88,9 @@ def patched(monkeypatch):
     monkeypatch.setattr(orch, "fetch_hotels", fake_fetch_hotels)
     monkeypatch.setattr(orch, "get_daily", fake_get_daily)
     monkeypatch.setattr(orch, "get_rates", fake_rates)
+    monkeypatch.setattr(orch, "fetch_evening_spots", fake_spots)
+    monkeypatch.setattr(orch, "find_place", fake_find_place)
+    monkeypatch.setattr(orch, "get_zone", fake_zone)
     monkeypatch.setattr(orch.planner, "summary_message", fake_summary)
     monkeypatch.setattr(orch.budget, "objection_message", fake_budget_obj)
     monkeypatch.setattr(orch.logistics, "objection_message", fake_logistics_obj)
