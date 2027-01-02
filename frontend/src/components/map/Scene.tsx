@@ -38,7 +38,7 @@ export default function Scene({ waiting, instead, ...scene }: Props) {
             />
           </Suspense>
           {waiting && (
-            <div className="fade" style={{ opacity: ready ? 0 : 1, pointerEvents: "none" }} aria-hidden={ready}>
+            <div className="fade" style={{ opacity: ready ? 0 : 1, pointerEvents: "none" }} inert={ready}>
               {waiting}
             </div>
           )}

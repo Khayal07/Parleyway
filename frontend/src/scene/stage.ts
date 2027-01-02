@@ -13,7 +13,7 @@ import {
 } from "./geo";
 import type { Post } from "./labels";
 import { LabelView, type Label } from "./labels-view";
-import { colours, isDark, css } from "./light";
+import { colours, isDark, css, sunGap } from "./light";
 import type { Roof } from "./mesh";
 import type { FromWorker, ToWorker } from "./messages";
 import { ABOVE_WATER, cityStyle, paintGround, setStreetWidth } from "./style";
@@ -77,13 +77,14 @@ export class Stage {
   private tileCame = () => {};
   private sparse = false;
 
+  private started = false;
   private styled = false;
   private aimed = false;
   private ready = false;
   private gone = false;
   private savings = 0;
   private pace = new Pace();
-  private patience: number;
+  private patience = 0;
   private watch: number;
 
   constructor(
@@ -107,10 +108,6 @@ export class Stage {
       this.credit.getBoundingClientRect(),
     ]);
 
-    this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-    this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => this.hear(data);
-    this.worker.onerror = () => this.fail("tiles");
-
     maplibre.setWorkerUrl(mapWorkerUrl);
     const [lat, lon] = props.city;
     this.map = new maplibre.Map({
@@ -130,6 +127,11 @@ export class Stage {
       canvasContextAttributes: { antialias: true, powerPreference: "high-performance" },
     });
     this.map.setVerticalFieldOfView(this.size.fov);
+    // After the map: where there is no WebGL its constructor throws, and nobody would stop the worker
+    this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => this.hear(data);
+    this.worker.onerror = () => this.fail("tiles");
+
     const canvas = this.map.getCanvas();
     canvas.tabIndex = -1;
     canvas.removeAttribute("aria-label");
@@ -137,14 +139,21 @@ export class Stage {
 
     this.city.onFrame = () => this.drawn();
     this.listen(canvas);
-    this.patience = window.setTimeout(() => {
-      if (!this.arrived.size) this.fail("tiles");
-    }, NO_TILES_AFTER);
+    this.waitForTiles();
     // While nothing moves nothing is drawn, but a panel may slide over a label
     this.watch = window.setInterval(() => {
       if (this.ready && !document.hidden && this.labels.look()) this.map.triggerRepaint();
     }, 500);
     void this.start();
+  }
+
+  private waitForTiles() {
+    this.patience = window.setTimeout(() => {
+      if (this.gone || this.ready || this.arrived.size) return;
+      if (!document.hidden) return this.fail("tiles");
+      // A page in a background tab draws nothing, so the map has not even begun
+      document.addEventListener("visibilitychange", () => this.gone || this.waitForTiles(), { once: true });
+    }, NO_TILES_AFTER);
   }
 
   private async start() {
@@ -155,6 +164,7 @@ export class Stage {
       roofs = (data?.ROOFS ?? []).map(([lon, lat, ...rest]) => [...toLocal(this.frame, [lat, lon]), ...rest]);
     }
     if (this.gone) return;
+    this.started = true;
     this.ask({ type: "start", frame: this.frame, mostTrees: this.size.trees, roofs });
     for (const leg of this.props.legs) this.askWay(leg); // the streets come before the houses
     this.update(this.props, true);
@@ -178,7 +188,7 @@ export class Stage {
     // A single missing tile is no failure, and the worker tells when nothing comes at all
     map.on("error", () => undefined);
     map.on("resize", () => {
-      this.measure();
+      if (!this.measure()) return; // only the sharpness has changed, see keepPace
       this.labels.forget();
       if (this.aimed && !this.owned) void this.aim(0);
     });
@@ -192,9 +202,12 @@ export class Stage {
     map.on("click", ({ point }) => this.click([point.x, point.y]));
   }
 
-  private measure() {
+  /** True when the size is another one than before. */
+  private measure(): boolean {
     const { clientWidth, clientHeight } = this.map.getContainer();
+    const [w, h] = this.city.size;
     this.city.size = [Math.max(1, clientWidth), Math.max(1, clientHeight)];
+    return w !== this.city.size[0] || h !== this.city.size[1];
   }
 
   private ask(message: ToWorker) {
@@ -223,6 +236,7 @@ export class Stage {
     this.props = next;
     this.city.rising = next.motion;
     if (next.sun.alt !== before.sun.alt || next.sun.az !== before.sun.az) this.moveSun(next.sun);
+    if (!this.started) return; // the worker does not know yet where the city is; start() comes back here
 
     const seen = (p: CitySceneProps) => JSON.stringify(p.view);
     const room = (p: CitySceneProps) => JSON.stringify(p.padding);
@@ -251,7 +265,8 @@ export class Stage {
       this.paint();
     };
     this.sunStep = step;
-    this.tweens.to(move, { k: 1 }, this.ms(1100), { ease: (t) => t * t * (3 - 2 * t) });
+    // A moving clock sends a new sun many times a second. A glide that begins anew each time would never arrive.
+    this.tweens.to(move, { k: 1 }, sunGap(from, to) < 4 ? 0 : this.ms(900));
   }
   private sunStep: (() => void) | null = null;
 
@@ -369,8 +384,8 @@ export class Stage {
     const ahead = tileSize(this.frame, NEAR_ZOOM) * 0.9;
     const look: Point[] = [center, [center[0] + Math.sin(b) * ahead, center[1] + Math.cos(b) * ahead], ...this.viewPoints()];
     const cap = this.size.tiles;
-    // From high above the houses are smaller than a pixel
-    const near = this.map.getZoom() < 10.5 && !points ? [] : nearestTiles(this.frame, NEAR_ZOOM, look, cap);
+    // From high above the houses are smaller than a pixel. But the first picture waits for some of them.
+    const near = this.map.getZoom() < 10.5 && !points && this.ready ? [] : nearestTiles(this.frame, NEAR_ZOOM, look, cap);
     const all = [...near, ...nearestTiles(this.frame, NEAR_ZOOM, [center], cap * 3).filter((key) => this.arrived.has(key) && !near.includes(key))].slice(0, Math.round(cap * 1.4));
     const far = nearestTiles(this.frame, FAR_ZOOM, [center], FAR_TILES);
     const keys = [...all, ...far];
@@ -467,7 +482,7 @@ export class Stage {
     }
     // Far too slow: one step alone would not help, so take all of them at once
     this.savings = median > 100 ? 3 : this.savings + 1;
-    if (this.savings >= 1) this.map.setPixelRatio(1);
+    if (this.savings >= 1) setTimeout(() => this.gone || this.map.setPixelRatio(1)); // not from inside a picture
     if (this.savings >= 2) this.city.savings.shadows = false;
     if (this.savings >= 3) this.city.savings.trees = false;
     this.pace.again();

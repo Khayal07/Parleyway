@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { colours, css, isDark, sunAt, zoneOffset } from "../scene/light";
+import { nowIn } from "../lib/daylight";
+import { colours, css, isDark, sunAt, sunGap, zoneOffset } from "../scene/light";
 import { zoneAt } from "../scene/zone";
 import type { LatLon } from "../scene/types";
 
@@ -9,6 +10,18 @@ const ROME: LatLon = [41.8986, 12.4769];
 const SYDNEY: LatLon = [-33.8688, 151.2093];
 
 describe("the sun", () => {
+  it("moves a little from minute to minute, also straight overhead and past the north", () => {
+    expect(sunGap({ alt: 30, az: 359 }, { alt: 30, az: 1 })).toBeCloseTo(1.73, 1);
+    expect(sunGap({ alt: 89, az: 90 }, { alt: 89, az: 270 })).toBeCloseTo(2, 1);
+    expect(sunGap({ alt: 20, az: 100 }, { alt: 20, az: 100 })).toBe(0);
+    const noon = sunAt(ISTANBUL, "2027-06-21", 13 * 60, zoneAt(ISTANBUL));
+    expect(sunGap(noon, sunAt(ISTANBUL, "2027-06-21", 20 * 60, zoneAt(ISTANBUL)))).toBeGreaterThan(50);
+  });
+
+  it("does not need a browser that knows every time zone", () => {
+    expect(nowIn([50.45, 30.52], "Europe/Nowhere")).toEqual(nowIn([50.45, 30.52]));
+  });
+
   it("is low in the south over Istanbul at noon in January and high in July", () => {
     const winter = sunAt(ISTANBUL, "2027-01-06", 13 * 60 + 10, zoneAt(ISTANBUL));
     expect(winter.alt).toBeCloseTo(26.5, 0);

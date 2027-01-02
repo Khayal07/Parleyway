@@ -63,6 +63,14 @@ function offsetOf(zone: string | undefined, lon: number, wall: number): number {
   }
 }
 
+/** How far apart two places of the sun in the sky are, in degrees. */
+export function sunGap(a: Sun, b: Sun): number {
+  const cos =
+    Math.sin(a.alt * RAD) * Math.sin(b.alt * RAD) +
+    Math.cos(a.alt * RAD) * Math.cos(b.alt * RAD) * Math.cos((a.az - b.az) * RAD);
+  return Math.acos(Math.min(1, Math.max(-1, cos))) / RAD;
+}
+
 /** The sun over `at` when the local clock shows `minutes` after midnight of `date` (YYYY-MM-DD).
  * Without a time zone the longitude decides, which is right to about an hour or two. */
 export function sunAt(at: LatLon, date: string, minutes: number, zone?: string): Sun {

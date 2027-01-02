@@ -1,7 +1,7 @@
 import L from "leaflet";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { MapContainer, Marker, Polyline, TileLayer, useMap } from "react-leaflet";
-import type { ScenePlace, SceneProps, SceneView } from "../../scene/types";
+import type { LatLon, ScenePlace, SceneProps, SceneView } from "../../scene/types";
 
 // The standard OpenStreetMap tiles need no key
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -114,8 +114,24 @@ function Camera({ view, padding, motion, avoid, places }: Pick<SceneProps, "view
   return null;
 }
 
+/** Leaflet does not know that the world is round: near 180 degrees everything is moved to the side of the city. */
+const beside =
+  (city: LatLon) =>
+  ([lat, lon]: LatLon): LatLon => [lat, lon - 360 * Math.round((lon - city[1]) / 360)];
+
 /** The same trip on a flat map, for devices that cannot draw the 3D city. */
-export default function FlatMap({ city, places, legs, walker, view, padding, avoid, motion, onPick }: SceneProps) {
+export default function FlatMap({ city, places: allPlaces, legs: allLegs, walker, view: wish, padding, avoid, motion, onPick }: SceneProps) {
+  const { places, legs, view } = useMemo(() => {
+    const near = beside(city);
+    return {
+      places: allPlaces.map((p) => ({ ...p, at: near(p.at) })),
+      legs: allLegs.map((l) => ({ ...l, from: near(l.from), to: near(l.to) })),
+      view:
+        wish.kind === "all" ? { ...wish, points: wish.points.map(near) }
+        : wish.kind === "camera" ? { ...wish, center: near(wish.center) }
+        : { ...wish, at: near(wish.at) },
+    };
+  }, [city, allPlaces, allLegs, wish]);
   const leg = walker && legs.find((l) => l.id === walker.leg);
   const along = (i: 0 | 1) => leg!.from[i] + (leg!.to[i] - leg!.from[i]) * walker!.k;
   return (

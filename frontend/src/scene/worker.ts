@@ -1,5 +1,5 @@
 /** Works beside the page, so that loading a city does not make it stutter. */
-import { NEAR_ZOOM, tileBox, tilesIn, type Box, type Frame, type Point } from "./geo";
+import { NEAR_ZOOM, tileBox, tileSize, tilesIn, type Box, type Frame, type Point } from "./geo";
 import { groundOf, tileMeshes, tileRoads, waterMesh, type Roof, type Tall } from "./mesh";
 import { FAR_UNIT, type FromWorker, type ToWorker } from "./messages";
 import { hiddenFrom } from "./outlook";
@@ -83,7 +83,8 @@ async function load(nearKeys: string[], farKeys: string[]) {
   if (asked === wanted) say({ type: "idle" });
 }
 
-const MOST_ROAD_TILES = 12;
+/** Enough for the longest walk. The tiles get smaller towards the poles, so there it takes more of them. */
+const mostRoadTiles = () => Math.max(12, (3000 / tileSize(frame, NEAR_ZOOM) + 1) ** 2);
 
 async function way(id: string, from: Point, to: Point) {
   let points: Point[] | null = null;
@@ -94,15 +95,17 @@ async function way(id: string, from: Point, to: Point) {
       Math.max(from[0], to[0]) + room, Math.max(from[1], to[1]) + room,
     ];
     const keys = tilesIn(frame, NEAR_ZOOM, area);
-    if (keys.length <= MOST_ROAD_TILES) {
-      await Promise.all(
+    if (keys.length <= mostRoadTiles()) {
+      const mine = await Promise.all(
         keys.map(async (key) => {
           const tile = await loader.load(key, true);
-          if (!roads.has(key)) roads.set(key, tileRoads(tile, tileBox(frame, key)));
+          const known = roads.get(key) ?? tileRoads(tile, tileBox(frame, key));
+          roads.set(key, known);
+          return known;
         }),
       );
       await queue(true);
-      points = findWay(keys.flatMap((key) => roads.get(key) ?? []), from, to);
+      points = findWay(mine.flat(), from, to);
       for (const old of roads.keys()) {
         if (roads.size <= 24) break;
         roads.delete(old);

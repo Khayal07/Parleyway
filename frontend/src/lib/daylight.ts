@@ -25,7 +25,12 @@ export function skyAt(at: LatLon, date: string, minutes: number, zone?: string):
 
 /** The date and the minute of the day that the clocks of a place show now. */
 export function nowIn([, lon]: LatLon, zone?: string): { date: string; minutes: number } {
-  const offset = zone ? zoneOffset(zone, Date.now()) : lon * 4;
+  let offset = lon * 4;
+  try {
+    if (zone) offset = zoneOffset(zone, Date.now());
+  } catch {
+    // a zone name this browser does not know
+  }
   const wall = new Date(Date.now() + offset * 60_000);
   return { date: wall.toISOString().slice(0, 10), minutes: wall.getUTCHours() * 60 + wall.getUTCMinutes() };
 }

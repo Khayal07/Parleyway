@@ -79,6 +79,21 @@ describe("the flat map", () => {
     expect(document.querySelector(".flat-pin")!.textContent).toContain("<img");
   });
 
+  test("a trip across 180 degrees stays together", () => {
+    const fiji: [number, number][] = [[-16.8, 179.95], [-16.85, -179.95]];
+    render(
+      <FlatMap
+        {...props}
+        city={[-16.8, 179.97]}
+        places={[{ ...place("a", 0), at: fiji[0] }, { ...place("b", 0), at: fiji[1] }]}
+        legs={[{ id: "a", from: fiji[0], to: fiji[1], kind: "walk", state: "normal" }]}
+        view={{ kind: "all", points: fiji }}
+      />,
+    );
+    const shown = map().getBounds();
+    expect(shown.getEast() - shown.getWest()).toBeLessThan(1);
+  });
+
   test("names OpenStreetMap", () => {
     render(<FlatMap {...props} />);
     expect(screen.getByText("OpenStreetMap").getAttribute("href")).toContain("openstreetmap.org/copyright");
