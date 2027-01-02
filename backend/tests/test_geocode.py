@@ -122,3 +122,27 @@ async def test_city_name_cannot_fill_the_cache_entry_of_another_search(monkeypat
     patch_transport(monkeypatch, lambda r: httpx.Response(200, json=answers.pop(0)))
     await geo.geocode("near:41.9,12.5:trevi fountain")
     assert await geo.geocode_near("Trevi Fountain", (41.9, 12.5)) == (41.9, 12.48)
+
+
+async def test_find_place_says_what_it_is_and_when_it_is_open(monkeypatch):
+    seen = {}
+
+    def handler(request):
+        seen.update(request.url.params)
+        return httpx.Response(200, json=[
+            {"lat": "41.9", "lon": "12.47", "type": "park", "extratags": {"opening_hours": "24/7"}},
+        ])
+
+    counter = patch_transport(monkeypatch, handler)
+    place = {"lat": 41.9, "lon": 12.47, "type": "park", "hours": "24/7"}
+    assert await geo.find_place("Villa", (41.9, 12.5)) == place
+    assert await geo.find_place("Villa", (41.9, 12.5)) == place
+    assert counter["requests"] == 1
+    assert seen["extratags"] == "1" and seen["bounded"] == "1"
+
+
+async def test_find_place_unknown(monkeypatch):
+    counter = patch_transport(monkeypatch, lambda r: httpx.Response(200, json=[]))
+    assert await geo.find_place("Nowhere", (41.9, 12.5)) is None
+    assert await geo.find_place("Nowhere", (41.9, 12.5)) is None
+    assert counter["requests"] == 1

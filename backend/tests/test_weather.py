@@ -14,6 +14,7 @@ TODAY = date.today()
 @pytest.fixture(autouse=True)
 def isolate(monkeypatch):
     monkeypatch.setattr(weather, "_cache", KVCache("weather", persist=False))
+    monkeypatch.setattr(weather, "_zones", KVCache("zone", persist=False))
 
 
 def patch_transport(monkeypatch, handler):
@@ -81,3 +82,18 @@ async def test_cache_prevents_second_request(monkeypatch):
     await weather.get_daily(41.9, 12.5, TODAY, TODAY + timedelta(days=1))
     await weather.get_daily(41.9, 12.5, TODAY, TODAY + timedelta(days=1))
     assert counter["requests"] == 1
+
+
+async def test_zone_is_remembered(monkeypatch):
+    counter = patch_transport(monkeypatch, lambda r: httpx.Response(200, json={"timezone": "Europe/Rome"}))
+    assert await weather.get_zone(41.9, 12.5) == "Europe/Rome"
+    assert await weather.get_zone(41.9, 12.5) == "Europe/Rome"
+    assert counter["requests"] == 1
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(500), httpx.Response(200, text="<html>"), httpx.Response(200, json={"timezone": None}),
+])
+async def test_zone_unknown(monkeypatch, answer):
+    patch_transport(monkeypatch, lambda r: answer)
+    assert await weather.get_zone(41.9, 12.5) is None

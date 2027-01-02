@@ -159,3 +159,53 @@ async def test_http_error_returns_empty_and_is_not_cached(monkeypatch):
     # An outage must not be remembered as "this city has no airport"
     await places.fetch_airport(CENTER)
     assert calls["n"] == 3
+
+
+def test_evening_spots_are_known_places_without_a_ticket():
+    square, street = ["tourism.sights.square"], ["highway.pedestrian"]
+    spots = places.pick_evening_spots([
+        feat("Side Street", 41.91, 12.5, street),
+        feat("Piazza Navona", 41.90, 12.5, square, {"wikidata": "Q1", "wikipedia": "it:Piazza Navona"}),
+        feat("Next Door", 41.9005, 12.5, square),  # about 55 m from the famous one
+        feat("Private", 41.92, 12.5, square, {"access": "private"}),
+        feat("Ticket", 41.93, 12.5, ["tourism.attraction.viewpoint"], {"fee": "yes"}),
+        feat("Via Sacra", 41.94, 12.5, street, {"historic": "archaeological_site"}),
+        feat("Villa", 41.95, 12.5, ["leisure.park"], {"opening_hours": "24/7"}),
+        feat("Museum", 41.96, 12.5, ["entertainment.museum"]),
+    ])
+    assert [(s["name"], s["kind"], s["hours"]) for s in spots] == [
+        ("Piazza Navona", "square", None), ("Side Street", "street", None), ("Villa", "park", "24/7"),
+    ]
+
+
+async def test_evening_spots_are_asked_for_once(monkeypatch):
+    seen = patch_transport(monkeypatch, [feat("Piazza", 41.9, 12.5, ["tourism.sights.square"])])
+    first = await places.fetch_evening_spots(CENTER)
+    assert await places.fetch_evening_spots(CENTER) == first and len(first) == 1
+    assert seen["requests"] == len(places.EVENING_GROUPS)
+
+
+async def test_evening_spots_survive_a_part_that_does_not_answer(monkeypatch):
+    asked = []
+
+    async def get(params):
+        asked.append(params["categories"])
+        return None if "park" in params["categories"] else [feat("Piazza", 41.9, 12.5, ["tourism.sights.square"])]
+
+    monkeypatch.setattr(places, "_get", get)
+    assert [s["name"] for s in await places.fetch_evening_spots(CENTER)] == ["Piazza"]
+    await places.fetch_evening_spots(CENTER)
+    assert len(asked) == 2 * len(places.EVENING_GROUPS)  # not remembered
+
+
+async def test_evening_spots_without_a_key(monkeypatch):
+    monkeypatch.setattr(settings, "geoapify_api_key", "")
+    assert await places.fetch_evening_spots(CENTER) == []
+
+
+def test_student_houses_are_not_hotels():
+    def place(name):
+        return {"properties": {"name": name, "lat": 41.9, "lon": 12.5}}
+
+    hotels = places.pick_hotels([place("Özel Erkek Öğrenci Yurdu"), place("Student Dormitory 4"), place("Student Hotel")])
+    assert [h["name"] for h in hotels] == ["Student Hotel"]
