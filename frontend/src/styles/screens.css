@@ -27,6 +27,8 @@
 .card blockquote b { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .card .btn { width: 100%; }
 
+.landing .owner { z-index: 3; bottom: calc(var(--credit-bottom) + 24px); }
+
 /* ---------- the talk ---------- */
 .meter { position: relative; height: 16px; margin: 24px 0 32px; max-width: 480px; border-radius: 8px; background: color-mix(in srgb, var(--g-ink) 18%, transparent); }
 .meter i { position: absolute; inset: 0 auto 0 0; border-radius: 8px; background: var(--g-ink); transition: width 0.9s cubic-bezier(0.2, 0.7, 0.3, 1); }

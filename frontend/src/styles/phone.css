@@ -18,9 +18,9 @@
   .meter { margin: 16px 0 24px; max-width: none; }
 
   .landing { --credit-left: 16px; --credit-bottom: 4px; }
-  .landing .acts { position: fixed; left: 8px; right: 8px; bottom: 32px; width: auto; max-width: none; margin: 0; }
+  .landing .acts { position: fixed; left: 8px; right: 8px; bottom: 56px; width: auto; max-width: none; margin: 0; }
   .landing .acts .primary { width: 100%; }
-  .card { left: 8px; right: 8px; bottom: 112px; width: auto; padding: 16px; --g-radius: 24px; }
+  .card { left: 8px; right: 8px; bottom: 136px; width: auto; padding: 16px; --g-radius: 24px; }
   .card h2 { margin-bottom: 8px; font-size: var(--s); line-height: 24px; }
   .card blockquote { display: none; }
 

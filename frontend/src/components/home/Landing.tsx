@@ -75,7 +75,7 @@ export default function Landing({ onStart, onWatch, covered }: Props) {
         sun={sun}
         padding={
           narrow
-            ? { top: 264, right: 0, bottom: Math.min(328, height * 0.4), left: 0 }
+            ? { top: 264, right: 0, bottom: Math.min(352, height * 0.4), left: 0 }
             : { top: Math.round(height * 0.37), right: 200, bottom: 0, left: 0 }
         }
         avoid={avoid}
@@ -84,6 +84,7 @@ export default function Landing({ onStart, onWatch, covered }: Props) {
         instead={still}
       />
       <div className="veil" />
+      <p className="credit owner" data-avoid="">{t.copyright}</p>
 
       <div className="say">
         <h1 className="xl" style={{ "--n": longest } as CSSProperties} data-avoid="">
