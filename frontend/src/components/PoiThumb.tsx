@@ -3,11 +3,10 @@ import { getThumb } from "../wikiThumb";
 
 interface Props {
   wiki?: string | null;
-  name: string;
-  size?: number;
+  size: number;
 }
 
-export default function PoiThumb({ wiki, name, size = 40 }: Props) {
+export default function PoiThumb({ wiki, size }: Props) {
   const [url, setUrl] = useState<string | null>(null);
   // Şəkil yüklənməsə (bloklandı, silindi) qırıq ikon və alt mətn əvəzinə heç nə göstərilmir
   const [failed, setFailed] = useState(false);
@@ -31,10 +30,10 @@ export default function PoiThumb({ wiki, name, size = 40 }: Props) {
   return (
     <img
       src={url}
-      alt={name}
+      alt="" // the name of the place stands right next to it
       loading="lazy"
       onError={() => setFailed(true)}
-      className="rounded-md object-cover"
+      className="photo"
       style={{ width: size, height: size }}
     />
   );

@@ -1,0 +1,71 @@
+/* Commissioner (SIL OFL 1.1): a flared sans, close to letters cut in stone. One family for everything.
+   The second file has the letters of Azerbaijani and other European languages. */
+@font-face {
+  font-family: Commissioner;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../assets/fonts/commissioner-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: Commissioner;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../assets/fonts/commissioner-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-0130, U+0132-02BA, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C4;
+}
+
+@theme {
+  --font-sans: Commissioner, "Segoe UI", sans-serif;
+}
+
+/* Five type sizes: 14, 16, 20, 32 and one very large. All spacing in steps of 8 (4 inside small controls). */
+:root {
+  --xs: 14px;
+  --s: 16px;
+  --m: 20px;
+  --l: 32px;
+  --xl: 128px;
+
+  --edge: 32px; /* from the edge of the window to the panels */
+  --side: 400px; /* the panel on the right */
+  --room: calc(100vw - var(--side) - var(--edge) * 3); /* what is left beside it */
+
+  --red: rgb(190 34 24); /* the filled button and the chosen stop, with white letters */
+  --thread: rgb(196 38 27); /* the route */
+  --navy: rgb(16 32 48);
+
+  /* Set from the height of the sun, see lib/daylight.ts */
+  --sky: #d9e8ee;
+  --haze: #eef3f2;
+  --ground: #dce3e0;
+
+  --g-ink: rgb(11 32 48);
+  --soft: color-mix(in srgb, var(--g-ink) 82%, transparent);
+  --line: color-mix(in srgb, var(--g-ink) 14%, transparent);
+  --stripes: repeating-linear-gradient(-45deg, rgb(16 32 48) 0 6px, #fff 6px 12px);
+
+  --credit-left: 24px;
+  --credit-bottom: 8px;
+}
+
+.night {
+  --red: rgb(200 40 30);
+  --thread: rgb(255 122 102);
+  --g-ink: rgb(240 244 250);
+}
+
+@property --sky {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d9e8ee;
+}
+
+@media (max-height: 760px) and (min-width: 841px) {
+  :root { --xl: 96px; }
+}
+@media (max-width: 1100px) and (min-width: 841px) {
+  :root { --xl: 96px; --side: 360px; --edge: 24px; }
+}
+@media (max-width: 840px) {
+  :root { --xl: 64px; --edge: 24px; --room: calc(100vw - var(--edge) * 2); --credit-left: 16px; }
+}

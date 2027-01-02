@@ -11,9 +11,12 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from math import ceil
 
+from ..llm.prompts import AIRPORT_BEFORE_MIN, EARLY_AIRPORT, LATE_ARRIVAL
+from .base import MAX_ITEMS_PER_DAY
 from .logistics import _coords, haversine_km, travel_minutes
 
 SPLIT_MIN_KM = 10.0
+HOTEL_MAX_KM = 5.0        # a named hotel farther from the base than this is the wrong area
 MIN_NIGHTS = 2
 KMEANS_ITERS = 10
 
@@ -22,18 +25,18 @@ DEFAULT_DEPARTURE = "20:00"
 
 DAY_START_MIN = 9 * 60 + 30
 DAY_END_MIN = 21 * 60 + 30
+NIGHTLIFE_FROM_MIN = 19 * 60
+NIGHT_END_MIN = 24 * 60   # a day that ends in a bar or a club
 ITEM_GAP_MIN = 20
 DEFAULT_TRAVEL_MIN = 30
 DEPLANE_MIN = 45          # landing → out of the airport
 SETTLE_MIN = 30           # check-in or bag drop at the hotel
 CHECK_IN_FROM_MIN = 14 * 60
-LATE_ARRIVAL_MIN = 18 * 60
-AIRPORT_BEFORE_MIN = 150  # be at the airport 2.5 h before the flight
+DEFAULT_TRANSFER_MIN = 45  # airport ↔ hotel when the airport is not known
 CHECK_OUT_MIN = 20
 BAG_PICKUP_MIN = 15
 ARRIVAL_RADIUS_KM = 3.0
 EDGE_DAY_MAX_ITEMS = 2
-MAX_ITEMS_PER_DAY = 4
 PEOPLE_PER_TAXI = 4
 # Airport and hotel-change transfers go by car, not at the in-city 25 km/h pace
 DRIVE_KMH = 45
@@ -50,6 +53,9 @@ def fmt(minutes: int) -> str:
     return f"{(minutes // 60) % 24:02d}:{minutes % 60:02d}"
 
 
+LATE_ARRIVAL_MIN = to_min(LATE_ARRIVAL)
+
+
 def resolve_times(arrival: str | None, departure: str | None, num_days: int) -> dict:
     """Flight times to plan with. Multi-day trips fall back to defaults (and say so);
     a one-day trip without times stays a plain city day."""
@@ -63,10 +69,25 @@ def resolve_times(arrival: str | None, departure: str | None, num_days: int) -> 
     }
 
 
+def has_free_time(times: dict, num_days: int) -> bool:
+    """False when the flights leave no day for sightseeing: a late landing, an early flight and
+    nothing in between."""
+    free = set(range(1, num_days + 1))
+    if times["arrival"] and to_min(times["arrival"]) >= LATE_ARRIVAL_MIN:
+        free.discard(1)
+    if times["departure"] and to_min(times["departure"]) - AIRPORT_BEFORE_MIN <= to_min(EARLY_AIRPORT):
+        free.discard(num_days)
+    return bool(free)
+
+
 def centroid(points: list[tuple[float, float]]) -> tuple[float, float] | None:
     if not points:
         return None
     return (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points))
+
+
+def _nearer(point: tuple[float, float], centres: list[tuple[float, float]]) -> int:
+    return 0 if haversine_km(point, centres[0]) <= haversine_km(point, centres[1]) else 1
 
 
 def two_means(points: list[tuple[float, float]]) -> tuple[list[tuple[float, float]], list[int]]:
@@ -80,7 +101,7 @@ def two_means(points: list[tuple[float, float]]) -> tuple[list[tuple[float, floa
     centres = [points[seeds[0]], points[seeds[1]]]
     labels: list[int] = []
     for _ in range(KMEANS_ITERS):
-        new = [0 if haversine_km(p, centres[0]) <= haversine_km(p, centres[1]) else 1 for p in points]
+        new = [_nearer(p, centres) for p in points]
         if new == labels:
             break
         labels = new
@@ -93,6 +114,33 @@ def two_means(points: list[tuple[float, float]]) -> tuple[list[tuple[float, floa
 
 def _day_points(day: dict) -> list[tuple[float, float]]:
     return [c for c in (_coords(i) for i in day["items"]) if c]
+
+
+def _cluster_of(day: dict, centres: list[tuple[float, float]]) -> int | None:
+    """The cluster most of the day's stops belong to; None for a day without located stops."""
+    points = _day_points(day)
+    if not points:
+        return None
+    votes = [_nearer(p, centres) for p in points]
+    if votes.count(0) == votes.count(1):
+        return _nearer(centroid(points), centres)
+    return 0 if votes.count(0) > votes.count(1) else 1
+
+
+def _two_stays(days: list[dict], labels: list[int | None], first: int) -> tuple[list[dict], list[dict]] | None:
+    """Days of the `first` cluster, then the others; None when two hotels would not be worth it."""
+    groups: tuple[list[dict], list[dict]] = ([], [])
+    for d, label in zip(days, labels):
+        if label is None:
+            # No stops: an empty last day (early flight) stays last, the others join the first hotel
+            label = 1 - first if d is days[-1] else first
+        groups[0 if label == first else 1].append(d)
+    # Two nights somewhere for a single day of sights is not worth packing
+    if any(sum(1 for d in group if _day_points(d)) < MIN_NIGHTS for group in groups):
+        return None
+    # The first hotel covers every night until the second one's first morning
+    nights = len(groups[0])
+    return groups if nights >= MIN_NIGHTS and len(days) - 1 - nights >= MIN_NIGHTS else None
 
 
 def plan_bases(
@@ -113,40 +161,18 @@ def plan_bases(
     if haversine_km(centres[0], centres[1]) <= SPLIT_MIN_KM:
         return days, single
 
-    # Each day joins the cluster most of its stops belong to
-    labels: list[int | None] = []
-    for d in days:
-        pts = _day_points(d)
-        if not pts:
-            labels.append(None)
-            continue
-        votes = [0, 0]
-        for p in pts:
-            votes[0 if haversine_km(p, centres[0]) <= haversine_km(p, centres[1]) else 1] += 1
-        if votes[0] != votes[1]:
-            labels.append(0 if votes[0] > votes[1] else 1)
-        else:
-            c = centroid(pts)
-            labels.append(0 if haversine_km(c, centres[0]) <= haversine_km(c, centres[1]) else 1)
-
-    counts = [labels.count(0), labels.count(1)]
+    labels = [_cluster_of(d, centres) for d in days]
     if airport is not None:
         # The base nearer the airport preferably goes last: the departure day is easier from there
-        ap = (airport["lat"], airport["lon"])
-        preferred = 1 if haversine_km(centres[0], ap) < haversine_km(centres[1], ap) else 0
+        preferred = 1 - _nearer((airport["lat"], airport["lon"]), centres)
     else:
-        preferred = 0 if counts[0] >= counts[1] else 1
-
-    for first in (preferred, 1 - preferred):
-        first_days = [d for d, lab in zip(days, labels) if lab != 1 - first]  # days without stops join A
-        second_days = [d for d, lab in zip(days, labels) if lab == 1 - first]
-        k_a = len(first_days)
-        # A sleeps every night until B's first morning; B gets the rest
-        if second_days and k_a >= MIN_NIGHTS and num_days - 1 - k_a >= MIN_NIGHTS:
-            break
-    else:
+        preferred = 0 if labels.count(0) >= labels.count(1) else 1
+    stays = _two_stays(days, labels, preferred) or _two_stays(days, labels, 1 - preferred)
+    if stays is None:
         return days, single
 
+    first_days, second_days = stays
+    k_a = len(first_days)
     ordered = [{**d, "day": n} for n, d in enumerate(first_days + second_days, start=1)]
     bases = []
     for group, start, end in ((first_days, 1, k_a), (second_days, k_a + 1, num_days)):
@@ -156,12 +182,16 @@ def plan_bases(
 
 
 def pick_hotel(base: dict, hotels: list[dict]) -> dict:
-    """The named hotel closest to the base centre; without hotels, an unnamed spot at the centre."""
+    """The named hotel closest to the base centre; without one nearby, an unnamed spot at the centre."""
     if base.get("lat") is None:
         return {"name": None, "lat": None, "lon": None}
     centre = (base["lat"], base["lon"])
-    if hotels:
-        h = min(hotels, key=lambda h: haversine_km(centre, (h["lat"], h["lon"])))
+
+    def distance(h: dict) -> float:
+        return haversine_km(centre, (h["lat"], h["lon"]))
+
+    h = min(hotels, key=distance, default=None)
+    if h is not None and distance(h) <= HOTEL_MAX_KM:
         return {"name": h["name"], "lat": h["lat"], "lon": h["lon"]}
     return {"name": None, "lat": round(base["lat"], 6), "lon": round(base["lon"], 6)}
 
@@ -306,69 +336,96 @@ class Timeline:
         return self.end <= self.limit
 
 
-def _leg(a, b, unknown: int) -> int:
-    return travel_minutes(a, b) if (a and b) else unknown
+def _event(kind: str, at: str, minute: int, transfer_: dict | None = None, **extra) -> dict:
+    """Timeline entry. A flight soon after midnight means leaving the evening before (minute < 0)."""
+    event = {"kind": kind, "at": at, "time": fmt(minute), **extra}
+    if minute < 0:
+        event["previous_day"] = True
+    if transfer_:
+        event.update({k: transfer_[k] for k in ("from", "from_type", "to", "to_type", "km", "minutes", "cost_est")})
+    return event
 
 
-def _transfer_fields(t: dict | None) -> dict:
-    if not t:
-        return {}
-    return {k: t[k] for k in ("from", "from_type", "to", "to_type", "km", "minutes", "cost_est")}
+def _leave_for_airport(ctx: Context, day_no: int) -> int:
+    """When to leave the hotel (or the centre) to be at the airport AIRPORT_BEFORE_MIN early."""
+    drive = ctx.transfer_for("departure", day_no)
+    return ctx.departure - AIRPORT_BEFORE_MIN - (drive["minutes"] if drive else DEFAULT_TRANSFER_MIN)
 
 
-def simulate_day(
-    ctx: Context | None, day_no: int, items: list[dict],
-    gap: int = ITEM_GAP_MIN, unknown_travel: int = DEFAULT_TRAVEL_MIN,
-) -> Timeline:
+def _settle_in(tl: Timeline, t: int, hotel: str | None) -> int:
+    """Check-in, or just a bag drop when the room is not ready yet."""
+    tl.events.append(_event("bag_drop" if t < CHECK_IN_FROM_MIN else "check_in", "start", t, place=hotel))
+    return t + SETTLE_MIN
+
+
+def _start_of_day(ctx: Context, day_no: int, tl: Timeline, is_last: bool) -> int:
+    """Adds the morning events (landing, check-in, hotel change, check-out) and returns the
+    minute sightseeing can start."""
+    has_hotel = tl.base is not None
+    hotel = ctx.stays[tl.base]["name"] if has_hotel else None
+
+    if day_no == 1 and ctx.arrival is not None:
+        ride = ctx.transfer_for("arrival", 1)
+        tl.events.append(_event("arrival", "start", ctx.arrival, ride))
+        t = ctx.arrival + DEPLANE_MIN + (ride["minutes"] if ride else DEFAULT_TRANSFER_MIN)
+        tl.travel_min += ride["minutes"] if ride else 0
+        if has_hotel:
+            t = _settle_in(tl, t, hotel)
+        t = max(t, DAY_START_MIN)
+        if ctx.arrival >= LATE_ARRIVAL_MIN:
+            tl.limit = t  # late arrival: no sightseeing
+        return t
+
+    if has_hotel and tl.base > 0 and ctx.stays[tl.base]["from_day"] == day_no:
+        t = DAY_START_MIN
+        tl.events.append(_event("check_out", "start", t, place=ctx.stays[tl.base - 1]["name"], bags_stored=False))
+        t += CHECK_OUT_MIN
+        ride = ctx.transfer_for("hotel_change", day_no)
+        tl.events.append(_event("hotel_change", "start", t, ride))
+        if ride:
+            t += ride["minutes"]
+            tl.travel_min += ride["minutes"]
+        return _settle_in(tl, t, hotel)
+
+    if is_last:
+        leave = _leave_for_airport(ctx, day_no)
+        if not has_hotel:
+            return min(DAY_START_MIN, leave)
+        t = min(DAY_START_MIN, leave - BAG_PICKUP_MIN - CHECK_OUT_MIN)  # early flight: early check-out
+        tl.events.append(_event("check_out", "start", t, place=hotel, bags_stored=True))
+        return t + CHECK_OUT_MIN
+
+    return DAY_START_MIN
+
+
+def _end_of_last_day(ctx: Context, day_no: int, tl: Timeline) -> None:
+    """Adds the bag pickup and the ride to the airport after the last stop."""
+    tl.limit = _leave_for_airport(ctx, day_no)
+    if tl.base is not None:
+        pickup = max(tl.limit - BAG_PICKUP_MIN, tl.end)
+        tl.events.append(_event("bag_pickup", "end", pickup, place=ctx.stays[tl.base]["name"]))
+        tl.end = pickup + BAG_PICKUP_MIN
+    leave = max(tl.limit, tl.end)
+    ride = ctx.transfer_for("departure", day_no)
+    event = _event("departure", "end", leave, ride, flight=fmt(ctx.departure))
+    if ride:
+        tl.travel_min += ride["minutes"]
+        event["airport_by"] = fmt(leave + ride["minutes"])
+    tl.events.append(event)
+
+
+def simulate_day(ctx: Context | None, day_no: int, items: list[dict]) -> Timeline:
     """Timeline of one day. Without a context: the old 09:30 day, no hotel."""
     ordered = sorted(items, key=lambda i: i["category"] == "nightlife")
     tl = Timeline(items=ordered, starts=[])
-    t = DAY_START_MIN
-    anchor = None
-    hotel_name = None
-    last_day = False
-
+    if ordered and ordered[-1]["category"] == "nightlife":
+        tl.limit = NIGHT_END_MIN
+    t, anchor = DAY_START_MIN, None
+    last_day = ctx is not None and day_no == ctx.num_days and ctx.departure is not None
     if ctx is not None:
-        n = ctx.num_days
         tl.base = ctx.stay_index(day_no)
         anchor = ctx.anchor(day_no)
-        hotel_name = ctx.stays[tl.base]["name"] if tl.base is not None else None
-        has_hotel = tl.base is not None
-        first_day = day_no == 1 and ctx.arrival is not None
-        last_day = day_no == n and ctx.departure is not None
-        change_day = has_hotel and tl.base > 0 and ctx.stays[tl.base]["from_day"] == day_no
-
-        if first_day:
-            t = ctx.arrival
-            arr = ctx.transfer_for("arrival", 1)
-            tl.events.append({"kind": "arrival", "at": "start", "time": fmt(t), **_transfer_fields(arr)})
-            if arr:
-                t += DEPLANE_MIN + arr["minutes"]
-                tl.travel_min += arr["minutes"]
-            if has_hotel:
-                kind = "bag_drop" if ctx.arrival < CHECK_IN_FROM_MIN else "check_in"
-                tl.events.append({"kind": kind, "at": "start", "time": fmt(t), "place": hotel_name})
-                t += SETTLE_MIN
-            t = max(t, DAY_START_MIN)
-            if ctx.arrival >= LATE_ARRIVAL_MIN:
-                tl.limit = t  # late arrival: no sightseeing
-        elif change_day:
-            prev = ctx.stays[tl.base - 1]
-            tl.events.append({"kind": "check_out", "at": "start", "time": fmt(t), "place": prev["name"],
-                              "bags_stored": False})
-            t += CHECK_OUT_MIN
-            move = ctx.transfer_for("hotel_change", day_no)
-            tl.events.append({"kind": "hotel_change", "at": "start", "time": fmt(t), **_transfer_fields(move)})
-            if move:
-                t += move["minutes"]
-                tl.travel_min += move["minutes"]
-            kind = "bag_drop" if t < CHECK_IN_FROM_MIN else "check_in"
-            tl.events.append({"kind": kind, "at": "start", "time": fmt(t), "place": hotel_name})
-            t += SETTLE_MIN
-        elif last_day and has_hotel:
-            tl.events.append({"kind": "check_out", "at": "start", "time": fmt(t), "place": hotel_name,
-                              "bags_stored": True})
-            t += CHECK_OUT_MIN
+        t = _start_of_day(ctx, day_no, tl, last_day)
 
     # Stops: from the hotel (or the city centre) and back again
     prev = anchor
@@ -377,9 +434,11 @@ def simulate_day(
         if idx == 0:
             leg = travel_minutes(anchor, c) if (anchor and c) else 0
         else:
-            leg = _leg(prev, c, unknown_travel)
-            t += gap
+            leg = travel_minutes(prev, c) if (prev and c) else DEFAULT_TRAVEL_MIN
+            t += ITEM_GAP_MIN
         t += leg
+        if item["category"] == "nightlife":
+            t = max(t, NIGHTLIFE_FROM_MIN)
         tl.travel_min += leg
         tl.starts.append(t)
         t += item["duration_min"]
@@ -391,27 +450,8 @@ def simulate_day(
         tl.travel_min += back
     tl.end = t
 
-    if ctx is not None and last_day:
-        dep = ctx.transfer_for("departure", day_no)
-        airport_by = ctx.departure - AIRPORT_BEFORE_MIN
-        leave = airport_by - (dep["minutes"] if dep else 0)
-        has_hotel = tl.base is not None
-        if has_hotel:
-            pickup = max(leave - BAG_PICKUP_MIN, t)
-            tl.events.append({"kind": "bag_pickup", "at": "end", "time": fmt(pickup), "place": hotel_name})
-            tl.end = pickup + BAG_PICKUP_MIN
-            leave = max(leave, tl.end)
-            tl.limit = airport_by - (dep["minutes"] if dep else 0)
-        else:
-            tl.end = t
-            tl.limit = leave
-            leave = max(leave, t)
-        event = {"kind": "departure", "at": "end", "time": fmt(leave), "flight": fmt(ctx.departure)}
-        if dep:
-            event.update(_transfer_fields(dep))
-            tl.travel_min += dep["minutes"]
-            event["airport_by"] = fmt(leave + dep["minutes"])
-        tl.events.append(event)
+    if last_day:
+        _end_of_last_day(ctx, day_no, tl)
     return tl
 
 
@@ -444,54 +484,51 @@ def _keep(ctx: Context, day_no: int, candidates: list[dict], cap: int) -> list[d
     return kept
 
 
-def fit_days(days: list[dict], ctx: Context | None) -> tuple[list[dict], list[dict], list[str]]:
+def _edge_cap(ctx: Context, day_no: int) -> int | None:
+    """Most stops an arrival or departure day may keep; None for a normal day."""
+    if ctx.num_days == 1:
+        return None if ctx.arrival is None and ctx.departure is None else MAX_ITEMS_PER_DAY
+    if day_no == 1 and ctx.arrival is not None:
+        return 0 if ctx.arrival >= LATE_ARRIVAL_MIN else EDGE_DAY_MAX_ITEMS
+    if day_no == ctx.num_days and ctx.departure is not None:
+        return EDGE_DAY_MAX_ITEMS
+    return None
+
+
+def _edge_candidates(ctx: Context, day: dict) -> list[dict]:
+    """Stops worth keeping on an arrival or departure day, best first: must-visit, then nearest."""
+    anchor = ctx.anchor(day["day"])
+    ranked = sorted(
+        day["items"], key=lambda i: (not i.get("must_visit"), _dist(anchor, _coords(i)) if anchor else 0)
+    )
+    if day["day"] == 1 and ctx.num_days > 1 and anchor:
+        # After landing only the hotel's neighbourhood; an unknown location gets the benefit of the doubt
+        ranked = [i for i in ranked if not _coords(i) or _dist(anchor, _coords(i)) <= ARRIVAL_RADIUS_KM]
+    return ranked
+
+
+def fit_days(days: list[dict], ctx: Context) -> tuple[list[dict], list[dict], list[str]]:
     """(days, moved [{name, from_day, to_day}], dropped names).
 
     Day 1 keeps at most 2 light stops near the hotel (none after a late arrival); the last day
     keeps at most 2 stops close to the hotel. The rest moves to a middle day of the same base,
-    or is dropped when there is no room.
+    stays where it was if there is time after all, or is dropped.
     """
-    if ctx is None:
-        return days, [], []
-    n = ctx.num_days
     new_days = [{**d, "items": list(d["items"])} for d in days]
-    overflow: list[tuple[int, dict]] = []
-
-    def apply(day: dict, kept: list[dict]) -> None:
-        kept_ids = {id(i) for i in kept}
-        overflow.extend((day["day"], i) for i in day["items"] if id(i) not in kept_ids)
-        day["items"] = [i for i in day["items"] if id(i) in kept_ids]
-
+    overflow: list[tuple[dict, dict]] = []
     for day in new_days:
-        d, anchor = day["day"], ctx.anchor(day["day"])
-        if n == 1:
-            if ctx.arrival is None and ctx.departure is None:
-                continue
-            ranked = sorted(day["items"], key=lambda i: _dist(anchor, _coords(i)))
-            apply(day, _keep(ctx, d, ranked, MAX_ITEMS_PER_DAY))
-        elif d == 1:
-            if ctx.arrival is None:
-                continue
-            cap = 0 if ctx.arrival >= LATE_ARRIVAL_MIN else EDGE_DAY_MAX_ITEMS
-            if anchor:
-                near = [i for i in day["items"] if _dist(anchor, _coords(i)) <= ARRIVAL_RADIUS_KM]
-                ranked = sorted(near, key=lambda i: _dist(anchor, _coords(i)))
-            else:
-                ranked = list(day["items"])
-            apply(day, _keep(ctx, d, ranked, cap))
-        elif d == n:
-            if ctx.departure is None:
-                continue
-            ranked = (
-                sorted(day["items"], key=lambda i: _dist(anchor, _coords(i))) if anchor else list(day["items"])
-            )
-            apply(day, _keep(ctx, d, ranked, EDGE_DAY_MAX_ITEMS))
+        cap = _edge_cap(ctx, day["day"])
+        if cap is None:
+            continue
+        kept = {id(i) for i in _keep(ctx, day["day"], _edge_candidates(ctx, day), cap)}
+        overflow.extend((day, i) for i in day["items"] if id(i) not in kept)
+        day["items"] = [i for i in day["items"] if id(i) in kept]
 
     moved, dropped = [], []
-    middle = [day for day in new_days if 1 < day["day"] < n]
-    for from_day, item in overflow:
+    middle = [day for day in new_days if 1 < day["day"] < ctx.num_days]
+    for home, item in sorted(overflow, key=lambda o: not o[1].get("must_visit")):
         c = _coords(item)
-        base = ctx.stay_index(from_day)
+        base = ctx.stay_index(home["day"])
 
         def rank(day: dict):
             same_base = ctx.stay_index(day["day"]) == base
@@ -501,12 +538,14 @@ def fit_days(days: list[dict], ctx: Context | None) -> tuple[list[dict], list[di
             known = c is not None and centre is not None
             return (0 if same_base else 1, 0 if known else 1, _dist(c, centre) if known else len(day["items"]))
 
-        for target in sorted(middle, key=rank):
-            if len(target["items"]) >= MAX_ITEMS_PER_DAY:
+        for target in [*sorted(middle, key=rank), home]:
+            cap = _edge_cap(ctx, target["day"])
+            if len(target["items"]) >= (MAX_ITEMS_PER_DAY if cap is None else cap):
                 continue
             if simulate_day(ctx, target["day"], target["items"] + [item]).fits:
                 target["items"].append(item)
-                moved.append({"name": item["name"], "from_day": from_day, "to_day": target["day"]})
+                if target is not home:
+                    moved.append({"name": item["name"], "from_day": home["day"], "to_day": target["day"]})
                 break
         else:
             dropped.append(item["name"])

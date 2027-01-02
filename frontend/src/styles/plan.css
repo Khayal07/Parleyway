@@ -1,0 +1,95 @@
+/* The finished trip: the timetable along the red line, the money, and the clock under the map */
+.days { margin: 0 24px; flex: none; grid-auto-columns: minmax(64px, 1fr); overflow-x: auto; scrollbar-width: none; }
+.days button small { white-space: nowrap; }
+.list { flex: 1; min-height: 0; padding: 16px 24px 24px; }
+.day + .day { margin-top: 24px; }
+.day.is-over { border-radius: 16px; background: color-mix(in srgb, var(--g-ink) 9%, transparent); }
+.day h3 { font-size: var(--m); line-height: 32px; font-weight: 600; }
+.day h3 span { font-size: var(--s); font-weight: 400; color: var(--soft); }
+.sky-note { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.warn { margin-bottom: 16px; padding: 8px 16px; border-radius: 16px; background: var(--navy); color: #fff; }
+.night .warn { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.24); }
+.shared { margin-bottom: 16px; }
+.is-saving { pointer-events: none; opacity: 0.56; }
+
+.stop {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px 56px minmax(0, 1fr) auto;
+  gap: 0 8px;
+  margin: 0 -8px;
+  padding: 8px 8px 16px;
+  border-radius: 16px;
+  cursor: pointer;
+}
+.stop::before { content: ""; position: absolute; left: 18px; top: 0; bottom: 0; width: 3px; background: var(--thread); }
+.stop:first-child::before { top: 16px; }
+.stop:last-child::before { bottom: auto; height: 20px; }
+.stop:only-child::before { display: none; }
+.stop.ride::before { background: repeating-linear-gradient(var(--thread) 0 4px, transparent 4px 8px); }
+.stop > time { grid-column: 2; grid-row: 1; font-weight: 600; }
+.stop > .what { grid-column: 3; grid-row: 1; overflow-wrap: anywhere; }
+.stop > .cost { grid-column: 4; grid-row: 1; }
+.stop .what button { text-align: left; }
+.stop small { display: block; font-size: var(--xs); line-height: 20px; font-weight: 400; color: var(--soft); }
+.stop time small { font-weight: 600; }
+.stop .cost { text-align: right; font-weight: 600; white-space: nowrap; }
+.stop .dot { position: relative; grid-row: 1; width: 24px; height: 32px; margin-top: -4px; display: grid; place-items: center; }
+.stop .dot i { width: 17px; height: 17px; border-radius: 50%; border: 3px solid var(--thread); background: var(--g-solid); }
+.stop.small .dot i { width: 9px; height: 9px; border: 0; background: var(--thread); }
+.stop:hover { background: color-mix(in srgb, var(--g-ink) 5%, transparent); }
+.stop[aria-current] { background: color-mix(in srgb, var(--g-ink) 9%, transparent); }
+.stop[aria-current]:not(.small) .dot i { background: var(--thread); box-shadow: inset 0 0 0 3px var(--g-solid); }
+.stop .more { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 8px; }
+.stop .more .btn { margin-left: auto; }
+.photo { border-radius: 16px; object-fit: cover; }
+.is-loose { cursor: grab; }
+.is-loose .dot { cursor: grab; }
+.stop.is-dragged { z-index: 2; cursor: grabbing; background: var(--g-solid); box-shadow: 0 8px 24px rgb(10 20 30 / 0.32); }
+@media (hover: none) {
+  .is-loose { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } /* a long press drags */
+}
+
+.money { flex: none; padding: 16px 24px 24px; border-top: 1px solid var(--line); }
+.split { display: flex; gap: 2px; height: 8px; margin: 8px 0; }
+.split i { border-radius: 4px; background: var(--g-ink); }
+.split .rest { background: none; box-shadow: inset 0 0 0 1.5px var(--g-ink); }
+.acts-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.acts-row .btn { flex: 1 1 auto; padding: 0 16px; }
+.small-print { display: grid; gap: 16px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); line-height: 20px; color: var(--soft); }
+.small-print b { font-weight: 600; color: var(--g-ink); }
+
+.slider { display: block; width: 100%; height: 48px; appearance: none; background: none; cursor: grab; }
+.slider::-webkit-slider-runnable-track { height: 16px; border-radius: 8px; background: linear-gradient(90deg, var(--g-ink) var(--at), color-mix(in srgb, var(--g-ink) 18%, transparent) var(--at)); }
+.slider::-moz-range-track { height: 16px; border-radius: 8px; background: linear-gradient(90deg, var(--g-ink) var(--at), color-mix(in srgb, var(--g-ink) 18%, transparent) var(--at)); }
+.slider::-webkit-slider-thumb { appearance: none; width: 16px; height: 40px; margin-top: -12px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px rgb(10 20 30 / 0.5), 0 1px 4px rgb(10 20 30 / 0.3); }
+.slider::-moz-range-thumb { width: 16px; height: 40px; border: 0; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px rgb(10 20 30 / 0.5), 0 1px 4px rgb(10 20 30 / 0.3); }
+
+.compare { width: 100%; margin: 16px 0; }
+.compare th, .compare td { padding: 8px 0; text-align: right; }
+.compare th { font-weight: 500; }
+.compare td:last-child { font-weight: 600; }
+.compare [scope="row"] { text-align: left; }
+.compare tbody tr { border-top: 1px solid var(--line); }
+.compare td, .compare thead th { width: 96px; }
+
+/* ---------- the clock ---------- */
+.dial { position: absolute; z-index: 3; left: var(--edge); right: calc(var(--side) + var(--edge) * 2); bottom: 40px; padding: 16px 24px; }
+.dial-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 24px; align-items: center; }
+.hours { position: relative; height: 80px; }
+.hours .strip { position: absolute; inset: 24px 0 auto; height: 24px; border-radius: 12px; box-shadow: inset 0 0 0 1px rgb(10 20 30 / 0.25); }
+.hours .at { position: absolute; top: 28px; height: 16px; min-width: 4px; border-radius: 4px; background: rgb(196 38 27); box-shadow: 0 0 0 2px #fff; }
+.hours .lab { position: absolute; top: -4px; font-size: var(--xs); line-height: 24px; white-space: nowrap; font-weight: 500; }
+.hours .tick { position: absolute; top: 56px; font-size: var(--xs); line-height: 24px; white-space: nowrap; translate: -50%; color: var(--soft); font-variant-numeric: tabular-nums; }
+.hours .tick.first { translate: 0; }
+.hours .knob { position: absolute; top: 16px; width: 16px; height: 40px; margin-left: -8px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px rgb(10 20 30 / 0.5), 0 1px 4px rgb(10 20 30 / 0.3); pointer-events: none; transition: scale 0.18s; }
+.hours input { position: absolute; inset: 8px -8px auto; width: calc(100% + 16px); height: 56px; margin: 0; opacity: 0; cursor: grab; touch-action: pan-y; }
+.hours input:active { cursor: grabbing; }
+.hours input:active ~ .knob { scale: 1.25 1.1; }
+.hours input:focus-visible ~ .knob { outline: 3px solid var(--g-ink); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .hours .knob, .meter i { transition: none; }
+}
+
+/* The panel takes the focus when the plan opens: a place to go on from, not a control */
+.trip-screen .plan:focus { outline: none; }

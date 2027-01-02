@@ -1,0 +1,214 @@
+html, body, #root { height: 100%; }
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  font: 400 var(--s) / 24px var(--font-sans);
+  color: var(--g-ink);
+  background: linear-gradient(var(--sky), var(--haze) 30%, var(--ground) 36%);
+  -webkit-font-smoothing: antialiased;
+}
+button, select, summary { cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+::selection { background: rgb(190 34 24 / 0.24); }
+
+/* ---------- type ---------- */
+/* --n is the number of letters in the longest line: a long word makes the type smaller, not the page wider */
+.xl {
+  font-size: min(var(--xl), calc(var(--room) / var(--n, 6) * 2.1));
+  line-height: 0.95;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  font-variation-settings: "FLAR" 100, "VOLM" 60;
+  white-space: nowrap;
+}
+.xl small { font-size: var(--l); font-weight: 300; letter-spacing: 0; margin-left: 8px; }
+.l {
+  font-size: var(--l);
+  line-height: 40px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  font-variation-settings: "FLAR" 100, "VOLM" 40;
+  text-wrap: balance;
+}
+.l small, .m small { font-size: var(--s); font-weight: 400; letter-spacing: 0; }
+.m { font-size: var(--m); line-height: 32px; }
+.xs { font-size: var(--xs); line-height: 24px; }
+.num { font-variant-numeric: tabular-nums; }
+.soft { color: var(--soft); }
+.link { font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+
+/* ---------- the city behind everything ---------- */
+.backdrop { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
+.still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.backdrop .fade { position: absolute; inset: 0; transition: opacity 0.6s; }
+/* A little more of the sky's own haze behind the big words */
+.veil {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  width: 1000px;
+  max-width: 100%;
+  height: 440px;
+  pointer-events: none;
+  transition: --sky 0.25s;
+  background: radial-gradient(
+    100% 100% at 0 0,
+    var(--sky) 20%,
+    color-mix(in srgb, var(--sky) 60%, transparent) 60%,
+    transparent
+  );
+}
+
+/* ---------- the top line ---------- */
+.top {
+  position: fixed;
+  z-index: 5;
+  inset: 0 0 auto;
+  height: 96px;
+  padding: 0 var(--edge);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+}
+.top.beside-panel { right: calc(var(--side) + var(--edge)); }
+.top > * { pointer-events: auto; }
+.brand {
+  min-height: 48px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--m);
+  font-weight: 600;
+  font-variation-settings: "FLAR" 100, "VOLM" 40;
+}
+.brand svg { flex: none; }
+.brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav { display: flex; align-items: center; gap: 4px; padding: 4px; --g-radius: 28px; white-space: nowrap; }
+.nav button {
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 24px;
+  font-weight: 500;
+  transition: background-color 0.2s;
+}
+.nav button:hover { background: color-mix(in srgb, var(--g-ink) 9%, transparent); }
+.nav [aria-current], .nav [aria-pressed="true"] { background: color-mix(in srgb, var(--g-ink) 12%, transparent); font-weight: 600; }
+.nav .who { padding: 0 12px; max-width: 264px; overflow: hidden; text-overflow: ellipsis; }
+.menu { position: absolute; right: var(--edge); top: 80px; z-index: 6; display: grid; min-width: 240px; padding: 8px; --g-radius: 32px; }
+.menu.beside-panel { right: calc(var(--side) + var(--edge)); }
+.menu button { min-height: 48px; padding: 0 16px; border-radius: 24px; text-align: left; font-weight: 500; }
+.menu .who { padding: 8px 16px; overflow-wrap: anywhere; }
+@media (max-width: 1400px) {
+  .top.beside-panel .nav .who { display: none; }
+}
+
+/* ---------- buttons ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 24px;
+  --g-radius: 24px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.round { width: 48px; padding: 0; }
+.primary {
+  height: 64px;
+  padding: 0 40px;
+  --g-radius: 32px;
+  font-size: var(--m);
+  color: #fff;
+  --g-tint: rgb(190 34 24 / 0.92);
+  --g-rim-dim: rgb(255 255 255 / 0.3);
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 24px;
+  font-weight: 600;
+}
+.btn:disabled, .glass:disabled { opacity: 0.56; }
+.icon-btn { width: 48px; padding: 0; flex: none; }
+.solid, .solid:hover { background: var(--red); color: #fff; }
+
+/* A few choices next to each other */
+.choice {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 28px;
+  background: color-mix(in srgb, var(--g-ink) 9%, transparent);
+}
+.choice button {
+  border-radius: 24px;
+  min-height: 48px;
+  padding: 4px 8px;
+  line-height: 20px;
+  font-weight: 500;
+  transition: background-color 0.2s;
+}
+.choice button small { display: block; font-size: var(--xs); font-weight: 400; }
+.choice [aria-pressed="true"] { background: var(--g-solid); font-weight: 600; box-shadow: 0 1px 2px rgb(10 20 30 / 0.2); }
+.night .choice [aria-pressed="true"] { background: rgb(240 244 250); color: rgb(18 30 49); }
+
+/* ---------- a short message over everything: solid, because it must be read ---------- */
+.notice {
+  position: fixed;
+  z-index: 8;
+  left: var(--edge);
+  bottom: 176px; /* above the clock */
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 24px;
+  border-radius: 28px;
+  background: var(--navy);
+  color: #fff;
+  box-shadow: 0 16px 40px -8px rgb(0 0 0 / 0.5);
+}
+.night .notice { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.24), 0 16px 40px -8px rgb(0 0 0 / 0.5); }
+.notice p { padding: 12px 0; flex: 1; }
+.notice button { min-height: 48px; padding: 0 16px; border-radius: 24px; font-weight: 600; flex: none; }
+.notice button:hover { background: rgb(255 255 255 / 0.16); }
+
+/* ---------- dialogs ---------- */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 24px 16px;
+  background: rgb(8 20 32 / 0.48);
+}
+.dialog { width: 100%; max-width: 448px; padding: 32px; --g-radius: 32px; }
+.dialog .shut { position: absolute; right: 16px; top: 16px; z-index: 3; }
+
+@keyframes wait { 50% { opacity: 0.24; scale: 0.72; } }
+.dots { display: inline-flex; gap: 8px; align-items: center; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: wait 1.2s ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: 0.2s; }
+.dots i:nth-child(3) { animation-delay: 0.4s; }
+
+/* Panels come in from their own side once; never with opacity, that would switch the blur off */
+@keyframes panel-in { from { transform: translateX(calc(100% + 64px)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .dots i { animation: none; }
+  .veil, .backdrop .fade, .choice button, .nav button { transition: none; }
+}

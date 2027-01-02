@@ -13,7 +13,7 @@ AIRPORT = {"name": "Fiumicino", "lat": 41.80, "lon": 12.25, "km_to_center": 22.6
 HOTELS = [{"name": "Hotel Centro", "lat": 41.9005, "lon": 12.4905}]
 
 
-async def make_v2_trip(session, user_id, arrival="13:00"):
+async def make_v2_trip(session, user_id, arrival="11:00"):
     trip = Trip(
         city="Rome", start_date=date(2026, 7, 20), end_date=date(2026, 7, 22),
         budget=2000.0, currency="USD", travelers=2, interests=[], language="en",
@@ -52,7 +52,7 @@ async def test_patch_keeps_hotels_and_recomputes_events(client, session):
     assert data["lodging"] == lodging  # hotels and transfers are not re-chosen
     assert data["total_cost"] == total
     d1, d2, d3 = data["days"]
-    assert [e["kind"] for e in d1["events"]] == ["arrival", "bag_drop"]  # 13:00 < 14:00
+    assert [e["kind"] for e in d1["events"]] == ["arrival", "bag_drop"]  # at the hotel before 14:00
     assert d2["events"] == [] and d2["base"] == 0
     assert [i["name"] for i in d2["items"]] == ["Trevi", "Colosseum", "Pantheon"]
     assert [e["kind"] for e in d3["events"]] == ["check_out", "bag_pickup", "departure"]
@@ -64,7 +64,7 @@ async def test_detail_and_share_link_return_the_new_lodging(client, session):
     trip, lodging, _ = await make_v2_trip(session, await owner_id(client, headers))
     detail = (await client.get(f"/api/trips/{trip.id}", headers=headers)).json()
     assert detail["itinerary"]["lodging"]["stays"][0]["name"] == "Hotel Centro"
-    assert (detail["arrival_time"], detail["departure_time"]) == ("13:00", "19:00")
+    assert (detail["arrival_time"], detail["departure_time"]) == ("11:00", "19:00")
 
     token = (await client.post(f"/api/trips/{trip.id}/share", headers=headers)).json()["token"]
     shared = (await client.get(f"/api/trips/shared/{token}")).json()

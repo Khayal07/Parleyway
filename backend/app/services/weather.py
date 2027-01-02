@@ -52,7 +52,7 @@ async def _fetch(lat: float, lon: float, start: date, end: date) -> list[dict | 
             resp = await client.get(FORECAST_URL, params=params)
         data = resp.json().get("daily", {}) if resp.status_code == 200 else {}
     except (httpx.HTTPError, ValueError) as e:
-        logger.warning("Hava proqnozu xətası: %s", e)
+        logger.warning("Hava proqnozu xətası: %r", e)
         return None
 
     codes = data.get("weather_code") or []

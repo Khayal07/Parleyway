@@ -35,3 +35,9 @@ export function useRates(base: string): Record<string, number> | null {
 
   return rates;
 }
+
+/** "420.50 EUR, 840.20 AZN" */
+export const inOtherCurrencies = (amount: number, rates: Record<string, number>) =>
+  Object.entries(rates)
+    .map(([currency, rate]) => `${(amount * rate).toFixed(2)} ${currency}`)
+    .join(", ");

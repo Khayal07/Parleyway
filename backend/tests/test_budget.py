@@ -140,8 +140,63 @@ def test_lodging_pushes_over_budget_objections_target_items():
     assert objs[0]["name"] == "Museum"  # etirazlar yalnız item-lara yönəlir
 
 
-def test_approval_message_mentions_lodging():
-    trip = make_trip(200.0)
-    lodging = {"nightly": 60.0, "nights": 1, "rooms": 1, "total": 60.0}
-    msg = budget.approval_message(trip, 90.0, lodging)
-    assert "60.0" in msg
+def test_cheap_and_must_visit_places_are_not_objected_to():
+    days = [{"day": 1, "items": [
+        make_item(name="Free church", est_cost=0), make_item(name="Coffee", est_cost=5),
+        make_item(name="Opera", est_cost=200, must_visit="Opera"), make_item(name="Dinner", est_cost=60),
+    ]}]
+    _, _, objs = budget.check(make_trip(50.0), days)
+    assert [o["name"] for o in objs] == ["Dinner"]
+    assert objs[0]["target"] == 24
+
+
+def test_hotel_alone_over_budget_is_said_instead_of_blaming_activities():
+    trip = make_trip(100.0, nights=2)
+    block = lodging(trip, 3)
+    days = [{"day": 1, "items": [make_item(est_cost=30), make_item(name="B", est_cost=20)]}]
+    ok, total, objs = budget.check(trip, days, lodging=block)
+    assert not ok and objs == []
+    assert str(block["total"]) in budget.over_budget_message(trip, total, block)
+    assert budget.trim(trip, days, block) == (days, [])  # leaving places out would not help
+
+
+def test_trim_drops_the_most_expensive_until_it_fits():
+    days = [
+        {"day": 1, "items": [make_item(name="A", est_cost=50), make_item(name="Must", est_cost=90, must_visit="Must")]},
+        {"day": 2, "items": [make_item(name="Only one", est_cost=70)]},
+        {"day": 3, "items": [make_item(name="C", est_cost=40), make_item(name="Free", est_cost=0)]},
+    ]
+    kept, dropped = budget.trim(make_trip(200.0), days, None)
+    assert dropped == ["A"]
+    assert budget.total_cost(make_trip(200.0), kept, None) == 200
+    kept, dropped = budget.trim(make_trip(160.0), days, None)
+    assert dropped == ["A", "C"]  # must-visit and the last stop of a day stay
+    assert all(d["items"] for d in kept)
+    assert len(days[0]["items"]) == 2  # the input is not modified
+
+
+def test_trim_leaves_the_plan_alone_when_the_budget_is_out_of_reach():
+    days = [
+        {"day": 1, "items": [make_item(name="A", est_cost=50), make_item(name="Must", est_cost=90, must_visit="Must")]},
+        {"day": 2, "items": [make_item(name="B", est_cost=40), make_item(name="Cheapest", est_cost=10)]},
+    ]
+    assert budget.trim(make_trip(100.0), days, None)[1] == ["A", "B"]  # 100 is the least it can cost
+    assert budget.trim(make_trip(99.0), days, None) == (days, [])
+
+
+def test_unknown_hotel_price_is_mentioned():
+    trip = make_trip(400.0, nights=2)
+    text = budget.approval_message(trip, 100.0, lodging(trip, 3, nightly=None))
+    assert "not included" in text
+    assert "not included" not in budget.approval_message(trip, 100.0, lodging(trip, 3))
+
+
+async def test_template_objection_speaks_the_trip_language(monkeypatch):
+    async def down(*args, **kwargs):
+        raise RuntimeError("no model")
+
+    monkeypatch.setattr(budget, "ask_text", down)
+    text, _ = await budget.objection_message(
+        make_trip(language="az"), 120.0, [{"day": 1, "name": "Muzey", "reason": "bahalıdır"}]
+    )
+    assert "Gün 1" in text and "Day" not in text

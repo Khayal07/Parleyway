@@ -1,5 +1,5 @@
 import type { Translation } from "../i18n";
-import type { DayEvent, Lodging, LodgingV2, PlaceType, Stay } from "../types";
+import type { DayEvent, Itinerary, Lodging, LodgingV2, PlaceType, Stay } from "../types";
 
 // Plans made before hotel bases keep the old single-estimate shape
 export function isV2(lodging: Lodging | null | undefined): lodging is LodgingV2 {
@@ -26,6 +26,17 @@ function stayPoint(s: Stay | undefined): LatLon | null {
 
 export function hotelPoint(lodging: Lodging | null | undefined, day: number): LatLon | null {
   return stayPoint(stayForDay(lodging, day) ?? undefined);
+}
+
+/** Where to open the map of a plan whose city was not found: the first place with coordinates. */
+export function planCenter({ days, lodging }: Itinerary): LatLon | null {
+  for (const d of days) {
+    const hotel = hotelPoint(lodging, d.day);
+    if (hotel) return hotel;
+    const stop = d.items.find((i) => i.lat != null && i.lon != null);
+    if (stop) return [stop.lat!, stop.lon!];
+  }
+  return null;
 }
 
 // Straight lines for the airport and hotel-change transfers, tagged with their day
@@ -89,12 +100,34 @@ export function eventText(e: DayEvent, t: Translation): string {
   }
 }
 
-// "27 km · ~80 min · ~40 USD est." for transfer steps, "" otherwise
+/** "Hotels (est.): 420 USD, Transfers (est.): 80 USD", or the one line of an older plan. */
+export function lodgingTotal(lodging: Lodging, currency: string, t: Translation): string {
+  if (!isV2(lodging)) {
+    const { nights, rooms, nightly, total } = lodging;
+    return `${t.lodging}: ${nights} ${t.nights} × ${rooms} ${t.rooms} × ${nightly} ${currency} = ${total} ${currency}`;
+  }
+  const hotels = `${t.lodgingUi.hotelsTotal}: ${lodging.stays_total} ${currency}`;
+  if (lodging.transfers.length === 0) return hotels;
+  return `${hotels}, ${t.lodgingUi.transfersTotal}: ${lodging.transfers_total} ${currency}`;
+}
+
+/** Which flight times were not given and had to be assumed, "" when all are known. */
+export function assumedTimes(lodging: LodgingV2, t: Translation): string {
+  const { assumed, arrival, departure } = lodging;
+  return [
+    assumed?.arrival && arrival && fill(t.lodgingUi.assumedArrival, { time: arrival }),
+    assumed?.departure && departure && fill(t.lodgingUi.assumedDeparture, { time: departure }),
+  ]
+    .filter(Boolean)
+    .join(". ");
+}
+
+// "27 km, ~80 min, ~40 USD est." for transfer steps, "" otherwise
 export function transferText(e: DayEvent, t: Translation, currency: string): string {
   if (e.km == null || e.minutes == null) return "";
   const parts = [fill(t.lodgingUi.transferInfo, { km: e.km, min: e.minutes })];
   parts.push(e.cost_est != null ? `~${e.cost_est} ${currency} ${t.lodgingUi.est}` : `— ${t.lodgingUi.est}`);
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export const EVENT_ICONS: Record<DayEvent["kind"], string> = {

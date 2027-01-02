@@ -19,8 +19,6 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    trips: Mapped[list["Trip"]] = relationship(back_populates="user")
-
 
 class Trip(Base):
     __tablename__ = "trips"
@@ -47,7 +45,6 @@ class Trip(Base):
     # Set when a stream request claims the trip and starts the agents (stale-run detection)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    user: Mapped["User | None"] = relationship(back_populates="trips")
     messages: Mapped[list["AgentMessage"]] = relationship(back_populates="trip", order_by="AgentMessage.id")
     itinerary: Mapped["Itinerary | None"] = relationship(back_populates="trip")
 

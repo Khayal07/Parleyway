@@ -26,9 +26,10 @@ def verify_password(password: str, password_hash: str) -> bool:
     return bcrypt.checkpw(password.encode()[:72], password_hash.encode())
 
 
-# Login an unknown email still pays for one bcrypt check, so response time does not reveal
-# which emails are registered
-_DUMMY_HASH = bcrypt.hashpw(b"parleyway-timing-guard", bcrypt.gensalt()).decode()
+# Login with an unknown email still pays for one bcrypt check, so response time does not reveal
+# which emails are registered. A constant (no real password behind it) keeps cold starts fast;
+# its cost has to match bcrypt.gensalt().
+_DUMMY_HASH = "$2b$12$D4Hr3h39PIOJCys4YWAv..tjHrXYMzeR.TGPcKn6VbyFn85qiiA.2"
 
 
 def burn_password_check(password: str) -> None:

@@ -5,6 +5,12 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "dev-secret-change-me-in-production-0000"
+# Values anyone can read in this repository (the second one is in .env.example)
+PUBLIC_JWT_SECRETS = ("", DEFAULT_JWT_SECRET, "change-me-to-a-long-random-string-please")
+MIN_JWT_SECRET_LEN = 32
+LOCAL_DB_HOSTS = ("db", "localhost", "127.0.0.1", "::1")
+
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 
 # libpq query parameters asyncpg does not understand; SSL is passed via connect_args instead
 _LIBPQ_ONLY_PARAMS = {"sslmode", "channel_binding", "sslrootcert", "sslcert", "sslkey", "options"}
@@ -53,7 +59,9 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     geoapify_api_key: str = ""
     primary_provider: str = "openai"
-    openai_model: str = "gpt-4o-mini"
+    openai_model: str = "gpt-6-luna"
+    # One of REASONING_EFFORTS: how long the model may think before it answers. Empty: not sent
+    openai_reasoning_effort: str = "none"
     openrouter_model: str = "openrouter/free"
 
     jwt_secret: str = DEFAULT_JWT_SECRET
@@ -67,9 +75,29 @@ class Settings(BaseSettings):
     trips_per_user_per_day: int = 5
     trips_per_day_total: int = 40
     signups_per_ip_per_day: int = 5
+    # Several accounts behind one IP together: stops one person from using up the site-wide cap
+    trips_per_ip_per_day: int = 10
 
     # A planning run must finish inside the hosting time limit (Vercel Hobby: 300 s)
     planning_timeout_s: int = 240
+
+    @field_validator("primary_provider")
+    @classmethod
+    def known_provider(cls, v: str) -> str:
+        """A typo here used to surface only when a plan was made, as a crash."""
+        v = v.strip().lower() or "openai"
+        if v not in ("openai", "openrouter"):
+            raise ValueError("PRIMARY_PROVIDER must be openai or openrouter")
+        return v
+
+    @field_validator("openai_reasoning_effort")
+    @classmethod
+    def known_effort(cls, v: str) -> str:
+        """With a typo every call would be refused and go to the backup model."""
+        v = v.strip().lower()
+        if v and v not in REASONING_EFFORTS:
+            raise ValueError(f"OPENAI_REASONING_EFFORT must be empty or one of: {', '.join(REASONING_EFFORTS)}")
+        return v
 
     @field_validator("openai_api_key", "openrouter_api_key", "geoapify_api_key", "jwt_secret", mode="before")
     @classmethod
@@ -88,6 +116,10 @@ class Settings(BaseSettings):
     @property
     def _db_url(self) -> str:
         return self.database_url_unpooled or self.database_url
+
+    @property
+    def database_is_local(self) -> bool:
+        return urlsplit(self._db_url).hostname in LOCAL_DB_HOSTS
 
     @property
     def async_database_url(self) -> str:

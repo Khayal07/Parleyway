@@ -1,20 +1,45 @@
 import re
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 MAX_TRIP_DAYS = 7
+MAX_DAYS_AHEAD = 731
+# A drag can put every stop of a trip on one day
+MAX_ITEMS_PER_EDIT_DAY = 50
+MAX_PASSWORD_BYTES = 72
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+# Postgres cannot store NUL at all, and none of these belong in a place name
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# Rows written before the reason became a short phrase still hold the provider's own error text
+OLD_FALLBACK_RE = re.compile(r"(OpenRouter fallback .*?\))\. (?:Reason|Səbəb): .*", re.DOTALL)
 
 
 def _one_line(text: str) -> str:
-    return " ".join(text.split())
+    return " ".join(CONTROL_RE.sub(" ", text).split())
+
+
+def _names(raw: list[str]) -> list[str]:
+    return [name[:80] for name in map(_one_line, raw) if name]
+
+
+def public_content(agent: str, content: str) -> str:
+    """Message text as it may be shown: old fallback notes lose the raw provider error."""
+    return OLD_FALLBACK_RE.sub(r"\1.", content) if agent == "system" else content
 
 
 class RegisterIn(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8, max_length=100)
+    password: str = Field(min_length=8)
+
+    @field_validator("password")
+    @classmethod
+    def check_length(cls, v):
+        # bcrypt ignores everything after 72 bytes: refuse instead of cutting silently
+        if len(v.encode()) > MAX_PASSWORD_BYTES:
+            raise ValueError("invalid_password")
+        return v
 
 
 class LoginIn(BaseModel):
@@ -25,14 +50,6 @@ class LoginIn(BaseModel):
 class TokenOut(BaseModel):
     token: str
     email: str
-
-
-class UserOut(BaseModel):
-    id: uuid.UUID
-    email: str
-    created_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 class TripCreate(BaseModel):
@@ -66,6 +83,12 @@ class TripCreate(BaseModel):
             raise ValueError("end_before_start")
         if (self.end_date - self.start_date).days + 1 > MAX_TRIP_DAYS:
             raise ValueError("trip_too_long")
+        # Yesterday in UTC is still today somewhere on Earth
+        today = datetime.now(UTC).date()
+        if self.start_date < today - timedelta(days=1):
+            raise ValueError("trip_in_past")
+        if self.end_date > today + timedelta(days=MAX_DAYS_AHEAD):
+            raise ValueError("trip_too_far")
         # Same-day trip: you can't fly out before you land ("HH:MM" compares as text)
         if (
             self.start_date == self.end_date
@@ -79,9 +102,9 @@ class TripCreate(BaseModel):
         self.city = _one_line(self.city)
         if len(self.city) < 2:
             raise ValueError("invalid_input")
-        self.must_visit = [_one_line(s)[:80] for s in self.must_visit if s and s.strip()]
-        self.avoid = [_one_line(s)[:80] for s in self.avoid if s and s.strip()]
-        self.interests = [_one_line(s)[:80] for s in self.interests if s and s.strip()]
+        self.must_visit = _names(self.must_visit)
+        self.avoid = _names(self.avoid)
+        self.interests = _names(self.interests)
         return self
 
 
@@ -96,10 +119,15 @@ class AgentMessageOut(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @model_validator(mode="after")
+    def hide_provider_errors(self):
+        self.content = public_content(self.agent, self.content)
+        return self
+
 
 class ItineraryDayUpdate(BaseModel):
     day: int = Field(ge=1)
-    items: list[str] = Field(max_length=10)
+    items: list[str] = Field(max_length=MAX_ITEMS_PER_EDIT_DAY)
 
     @model_validator(mode="after")
     def check_names(self):

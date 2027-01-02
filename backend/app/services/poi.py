@@ -1,5 +1,6 @@
 """Geoapify Places — şəhər ətrafında real POI namizədləri (in-memory cache, pulsuz tier)."""
 
+import asyncio
 import logging
 import math
 import re
@@ -19,6 +20,8 @@ MAX_NAME_LEN = 60
 POOL_LIMIT = 500
 MIN_SPACING_M = 250
 BRAND_PENALTY = -10
+# The free Geoapify plan allows 5 requests per second
+MAX_PARALLEL = 4
 # OSM wikipedia tagı: "it:Fontana di Trevi" formatı
 WIKI_TAG_RE = re.compile(r"^[a-z-]{2,12}:.+")
 
@@ -82,8 +85,8 @@ def _select(features: list[dict]) -> list[dict]:
 
 async def _fetch_category(client: httpx.AsyncClient, center: tuple[float, float], category: str) -> list[dict]:
     lat, lon = center
-    # :v2 — köhnə cache sətirlərində wiki sahəsi yoxdur
-    key = f"{round(lat, 2)}:{round(lon, 2)}:{category}:v2"
+    # v2 entries include outages that were stored as "nothing here"
+    key = f"{round(lat, 2)}:{round(lon, 2)}:{category}:v3"
     cached = await _cache.get(key)
     if cached is not MISS:
         return cached
@@ -98,12 +101,13 @@ async def _fetch_category(client: httpx.AsyncClient, center: tuple[float, float]
     }
     try:
         resp = await client.get(GEOAPIFY_URL, params=params)
-        features = resp.json().get("features", []) if resp.status_code == 200 else []
         if resp.status_code != 200:
             logger.warning("Geoapify xətası (%s): HTTP %s", category, resp.status_code)
+            return []
+        features = resp.json().get("features", [])
     except (httpx.HTTPError, ValueError) as e:
-        logger.warning("Geoapify xətası (%s): %s", category, e)
-        features = []
+        logger.warning("Geoapify xətası (%s): %r", category, e)
+        return []
 
     pois = _select(features)
     await _cache.set(key, pois)
@@ -115,13 +119,14 @@ async def fetch_pois(center: tuple[float, float], interests: list[str]) -> dict[
     if not settings.geoapify_api_key:
         return {}
     categories = [c for c in (i.lower().strip() for i in interests) if c in CATEGORY_MAP] or DEFAULT_CATEGORIES
-    result: dict[str, list[dict]] = {}
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            for cat in categories:
-                pois = await _fetch_category(client, center, cat)
-                if pois:
-                    result[cat] = pois
-    except httpx.HTTPError as e:
-        logger.warning("Geoapify ümumi xəta: %s", e)
-    return result
+    categories = list(dict.fromkeys(categories))
+    limit = asyncio.Semaphore(MAX_PARALLEL)
+
+    async with httpx.AsyncClient(timeout=15) as client:
+
+        async def fetch(category: str) -> list[dict]:
+            async with limit:
+                return await _fetch_category(client, center, category)
+
+        found = await asyncio.gather(*map(fetch, categories))
+    return {category: pois for category, pois in zip(categories, found) if pois}

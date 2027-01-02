@@ -20,8 +20,9 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://parleyway:parleyway@db:5432/parleyway
       DATABASE_URL_UNPOOLED: ""
+    # Only this machine: the API trusts the client IP that nginx sets, a direct caller could fake it
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"
     depends_on:
       db:
         condition: service_healthy

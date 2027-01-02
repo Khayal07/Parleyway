@@ -64,6 +64,7 @@ async def register_user(client, email="test@example.com", password="password123"
 
 
 def make_item(name="Colosseum", category="history", est_cost=20.0, duration_min=90, lat=None, lon=None, **kw):
+    must = {"must_visit": kw["must_visit"]} if "must_visit" in kw else {}
     return {
         "name": name,
         "category": category,
@@ -73,4 +74,5 @@ def make_item(name="Colosseum", category="history", est_cost=20.0, duration_min=
         "lon": lon,
         "llm_lat": kw.get("llm_lat"),
         "llm_lon": kw.get("llm_lon"),
+        **must,
     }
